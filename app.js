@@ -267,7 +267,6 @@ async function studioFotosTeilen(studioId) {
 let mitarbeiter = localStorage.getItem("mitarbeiter");
 
 
-// Startseite
 function startseite() {
     if (!mitarbeiter) {
         app.innerHTML = `
@@ -325,7 +324,7 @@ function startseite() {
                 type="file"
                 id="excelDatei"
                 accept=".xlsx,.xls"
-                style="display:none;"
+                style="position: absolute; width: 1px; height: 1px; opacity: 0;"
             >
 
             <button id="export">
@@ -341,11 +340,8 @@ function startseite() {
     document.getElementById("suche")
         .addEventListener("click", studiosuche);
 
-document.getElementById("import")
-    .addEventListener("click", excelImportieren);
-
-    document.getElementById("excelDatei")
-        .addEventListener("change", excelImportieren);
+    document.getElementById("import")
+        .addEventListener("click", excelImportieren);
 
     document.getElementById("export")
         .addEventListener("click", kontrollenExportieren);
