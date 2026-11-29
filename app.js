@@ -305,7 +305,7 @@ function startseite() {
 
     app.innerHTML = `
         <section>
-            <h2>Studio-Kontrolle 10</h2>
+            <h2>Studio-Kontrolle 11</h2>
 
             <p>
                 Mitarbeiter:
@@ -977,11 +977,40 @@ async function pdfBerichtErstellen(studioId, mitFotos = false) {
         textSchreiben("Kontakt: " + (studio.kontakt || "-"));
         textSchreiben("Bemerkung: " + (studio.bemerkung || "-"));
 
+
         y += 5;
 
         trennlinie();
 
+        // Bisherige Kontrollen aus der Excel-Datei
+        // Nur im Gesamtbericht ohne Fotos anzeigen
+
+        if (!mitFotos && studio.kontrollen) {
+
+            textSchreiben(
+                "BISHERIGE KONTROLLEN (EXCEL)",
+                14,
+                true
+            );
+
+            const excelText = String(studio.kontrollen);
+
+            const excelZeilen = excelText.split(/\r?\n/);
+
+            for (const zeile of excelZeilen) {
+
+                if (zeile.trim() !== "") {
+                    textSchreiben(zeile, 10);
+                }
+            }
+
+            y += 5;
+
+            trennlinie();
+        }
+
         // Fotos nur bei der letzten Kontrolle laden
+
         let fotos = [];
 
         if (mitFotos) {
