@@ -837,8 +837,9 @@ function fotoAlsDataUrl(blob) {
 
 
 
+
 // PDF-Bericht für ein Studio erstellen
-// mitFotos = true: nur die aktuelle Kontrolle mit Fotos
+// mitFotos = true: nur die letzte Kontrolle mit Fotos
 // mitFotos = false: alle bisherigen Kontrollen ohne Fotos
 
 async function pdfBerichtErstellen(studioId, mitFotos = false) {
@@ -863,7 +864,6 @@ async function pdfBerichtErstellen(studioId, mitFotos = false) {
         a.zeitpunkt.localeCompare(b.zeitpunkt)
     );
 
-    // Bei einem Bericht mit Fotos nur die letzte Kontrolle verwenden
     let ausgewaehlteKontrollen = kontrollen;
 
     if (mitFotos) {
@@ -951,7 +951,7 @@ async function pdfBerichtErstellen(studioId, mitFotos = false) {
 
         y += 8;
 
-        // Fotos nur für den Bericht der aktuellen Kontrolle laden
+        // Fotos nur bei der letzten Kontrolle laden
         let fotos = [];
 
         if (mitFotos) {
@@ -1001,7 +1001,6 @@ async function pdfBerichtErstellen(studioId, mitFotos = false) {
                 kontrolle.personen
             );
 
-            // Feststellungen ohne Nullwerte anzeigen
             const feststellungen = String(
                 kontrolle.feststellungen || ""
             )
@@ -1116,7 +1115,7 @@ async function pdfBerichtErstellen(studioId, mitFotos = false) {
             );
         }
 
-        // PDF-Dateiname
+        // Dateiname
         const sichererName =
             studio.etablissement.replace(
                 /[^a-zA-Z0-9äöüÄÖÜß_-]/g,
@@ -1130,30 +1129,55 @@ async function pdfBerichtErstellen(studioId, mitFotos = false) {
         const dateiname =
             "Studio-Bericht-" + sichererName + zusatz + ".pdf";
 
-        // PDF speichern
-        pdf.save(dateiname);
+        // PDF als Datei erzeugen
+        const pdfBlob = pdf.output("blob");
 
-        // E-Mail-Programm mit Studionamen als Betreff öffnen
-        const betreff = encodeURIComponent(
-            studio.etablissement
+        const pdfDatei = new File(
+            [pdfBlob],
+            dateiname,
+            { type: "application/pdf" }
         );
 
-        const mailto =
-            "mailto:?subject=" + betreff;
+        // iPhone: PDF direkt über iOS teilen
+        if (
+            navigator.share &&
+            navigator.canShare &&
+            navigator.canShare({ files: [pdfDatei] })
+        ) {
 
-        setTimeout(() => {
-            window.location.href = mailto;
-        }, 1000);
+            await navigator.share({
+                files: [pdfDatei],
+                title: studio.etablissement,
+                text: studio.etablissement
+            });
+
+        } else {
+
+            // Falls Teilen nicht unterstützt wird:
+            // PDF normal herunterladen
+            pdf.save(dateiname);
+
+            alert(
+                "Das direkte Teilen wird auf diesem Gerät nicht unterstützt. " +
+                "Das PDF wurde heruntergeladen. Du kannst es anschliessend " +
+                "über die Dateien-App per E-Mail versenden."
+            );
+        }
 
     } catch (fehler) {
+
+        if (fehler.name === "AbortError") {
+            return;
+        }
 
         console.error(fehler);
 
         alert(
-            "Der PDF-Bericht konnte nicht erstellt werden."
+            "Der PDF-Bericht konnte nicht erstellt oder geteilt werden."
         );
     }
 }
+
 
 
 
