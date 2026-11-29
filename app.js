@@ -305,7 +305,7 @@ function startseite() {
 
     app.innerHTML = `
         <section>
-            <h2>Studio-Kontrolle 6</h2>
+            <h2>Studio-Kontrolle 7</h2>
 
             <p>
                 Mitarbeiter:
@@ -1354,79 +1354,50 @@ function excelImportieren() {
 // TEIL 5: EXCEL-EXPORT
 // ==========================================
 
+
 function kontrolltextErstellen(k) {
-    const datum = k.zeitpunkt
-        ? new Date(k.zeitpunkt).toLocaleDateString("de-CH")
-        : k.datum || "";
+  const datum = new Date(k.zeitpunkt);
 
-    const uhrzeit = k.zeitpunkt
-        ? new Date(k.zeitpunkt).toLocaleTimeString(
-            "de-CH",
-            {
-                hour: "2-digit",
-                minute: "2-digit"
-            }
-        )
-        : k.uhrzeit || "";
+  const datumText = datum.toLocaleDateString("de-CH");
+  const zeitText = datum.toLocaleTimeString("de-CH", {
+    hour: "2-digit",
+    minute: "2-digit"
+  });
 
-    const teile = [];
+  const teile = [
+    datumText,
+    `${zeitText} Uhr`,
+    k.mitarbeiter
+  ];
 
-    if (datum) teile.push(datum);
-    if (uhrzeit) teile.push(uhrzeit + " Uhr");
-    if (k.mitarbeiter) teile.push(String(k.mitarbeiter));
+  const personen = Number(k.personen || 0);
+  if (personen > 0) {
+    teile.push(`Kontrollierte Personen: ${personen}`);
+  }
 
-    teile.push(
-        "Kontrollierte Personen: " +
-        (k.personen !== undefined && k.personen !== null
-            ? k.personen
-            : "0")
-    );
+  const feststellungen = [
+    ["Meldeverstoss", k.meldeverstoss],
+    ["Festnahme", k.festnahme],
+    ["RIPOL-Ausschreibung", k.ripol],
+    ["Bericht allgemein", k.bericht],
+    ["Aufenthaltsnachforschung", k.aufenthaltsnachforschung]
+  ];
 
-    let weitereBemerkung = String(k.weitere || "").trim();
-
-    const eintraege = String(k.feststellungen || "")
-        .split("|")
-        .map(eintrag => eintrag.trim())
-        .filter(Boolean);
-
-    eintraege.forEach(eintrag => {
-        const trenner = eintrag.indexOf(":");
-
-        if (trenner === -1) {
-            if (eintrag) teile.push(eintrag);
-            return;
-        }
-
-        const bezeichnung = eintrag.slice(0, trenner).trim();
-        const wert = eintrag.slice(trenner + 1).trim();
-
-        if (!bezeichnung || !wert) return;
-
-        if (
-            bezeichnung.toLowerCase() === "weitere" ||
-            bezeichnung.toLowerCase() === "weitere bemerkungen"
-        ) {
-            if (!weitereBemerkung) weitereBemerkung = wert;
-            return;
-        }
-
-        const zahl = Number(wert.replace(",", "."));
-
-        // Zahlenwerte von 0 werden ausgelassen.
-        // Nichtnumerische Texte werden übernommen, sofern sie nicht leer sind.
-        if (Number.isFinite(zahl)) {
-            if (zahl > 0) teile.push(bezeichnung + ": " + wert);
-        } else {
-            teile.push(bezeichnung + ": " + wert);
-        }
-    });
-
-    if (weitereBemerkung) {
-        teile.push("Weitere Bemerkungen: " + weitereBemerkung);
+  feststellungen.forEach(([name, wert]) => {
+    const anzahl = Number(wert || 0);
+    if (anzahl > 0) {
+      teile.push(`${name}: ${anzahl}`);
     }
+  });
 
-    return teile.join(", ");
+  const bemerkungen = (k.bemerkungen || "").trim();
+  if (bemerkungen) {
+    teile.push(`Weitere Bemerkungen: ${bemerkungen}`);
+  }
+
+  return teile.filter(Boolean).join(", ");
 }
+
 
 
 // Kontrollen exportieren
