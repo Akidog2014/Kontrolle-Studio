@@ -1982,14 +1982,15 @@ async function kontrollenZusammenfuehren() {
                 "Nicht zugeordnete Studios: " + nichtGefunden
             );
 
-        } catch (fehler) {
+} catch (fehler) {
 
-            console.error(fehler);
+    console.error("Fehler beim Zusammenführen:", fehler);
 
-            alert(
-                "Die Dateien konnten nicht zusammengeführt werden."
-            );
-        }
+    alert(
+        "Fehler beim Zusammenführen:\n\n" +
+        (fehler.message || fehler)
+    );
+}
     });
 
     dateiInput.click();
