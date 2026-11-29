@@ -1355,7 +1355,6 @@ function excelImportieren() {
 // ==========================================
 
 function kontrolltextErstellen(k) {
-
     const datum = k.zeitpunkt
         ? new Date(k.zeitpunkt).toLocaleDateString("de-CH")
         : k.datum || "";
@@ -1370,14 +1369,63 @@ function kontrolltextErstellen(k) {
         )
         : k.uhrzeit || "";
 
-    return [
-        "Datum: " + datum,
-        "Zeit: " + uhrzeit,
-        "Mitarbeiter: " + (k.mitarbeiter || ""),
-        "Kontrollierte Personen: " + (k.personen || "0"),
-        "Feststellungen: " + (k.feststellungen || ""),
-        "Weitere Bemerkungen: " + (k.weitere || "")
-    ].join("\n");
+    const teile = [];
+
+    if (datum) teile.push(datum);
+    if (uhrzeit) teile.push(uhrzeit + " Uhr");
+    if (k.mitarbeiter) teile.push(String(k.mitarbeiter));
+
+    teile.push(
+        "Kontrollierte Personen: " +
+        (k.personen !== undefined && k.personen !== null
+            ? k.personen
+            : "0")
+    );
+
+    let weitereBemerkung = String(k.weitere || "").trim();
+
+    const eintraege = String(k.feststellungen || "")
+        .split("|")
+        .map(eintrag => eintrag.trim())
+        .filter(Boolean);
+
+    eintraege.forEach(eintrag => {
+        const trenner = eintrag.indexOf(":");
+
+        if (trenner === -1) {
+            if (eintrag) teile.push(eintrag);
+            return;
+        }
+
+        const bezeichnung = eintrag.slice(0, trenner).trim();
+        const wert = eintrag.slice(trenner + 1).trim();
+
+        if (!bezeichnung || !wert) return;
+
+        if (
+            bezeichnung.toLowerCase() === "weitere" ||
+            bezeichnung.toLowerCase() === "weitere bemerkungen"
+        ) {
+            if (!weitereBemerkung) weitereBemerkung = wert;
+            return;
+        }
+
+        const zahl = Number(wert.replace(",", "."));
+
+        // Zahlenwerte von 0 werden ausgelassen.
+        // Nichtnumerische Texte werden übernommen, sofern sie nicht leer sind.
+        if (Number.isFinite(zahl)) {
+            if (zahl > 0) teile.push(bezeichnung + ": " + wert);
+        } else {
+            teile.push(bezeichnung + ": " + wert);
+        }
+    });
+
+    if (weitereBemerkung) {
+        teile.push("Weitere Bemerkungen: " + weitereBemerkung);
+    }
+
+    return teile.join(", ");
 }
 
 
@@ -1657,325 +1705,356 @@ function sicher(text) {
 // ==========================================
 
 async function kontrollenZusammenfuehren() {
+    // Bevorzugt den direkten Dateizugriff (Chrome / Edge am Computer).
+    // Die Dateiauswahl wird unmittelbar durch den Button-Klick geöffnet.
+    if (window.showOpenFilePicker) {
+        try {
+            const handles = await window.showOpenFilePicker({
+                multiple: true,
+                types: [{
+                    description: "Excel-Arbeitsmappen",
+                    accept: {
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": [".xlsx"]
+                    }
+                }]
+            });
 
+            if (!handles || handles.length !== 2) {
+                alert(
+                    "Bitte genau zwei Dateien auswählen: " +
+                    "die Masterdatei und den Kontroll-Export."
+                );
+                return;
+            }
+
+            const dateien = await Promise.all(
+                handles.map(async handle => ({
+                    name: handle.name,
+                    file: await handle.getFile(),
+                    handle
+                }))
+            );
+
+            await kontrollenZusammenfuehrenMitDateien(dateien);
+            return;
+
+        } catch (fehler) {
+            if (fehler && fehler.name === "AbortError") return;
+
+            console.error("Dateiauswahl fehlgeschlagen:", fehler);
+            alert(
+                "Die Dateien konnten nicht geöffnet werden.\n\n" +
+                (fehler.message || fehler)
+            );
+            return;
+        }
+    }
+
+    // Rückfall für Browser ohne direkten Schreibzugriff (z.B. Safari/iPhone).
     const dateiInput = document.createElement("input");
-
     dateiInput.type = "file";
     dateiInput.accept = ".xlsx";
     dateiInput.multiple = true;
+    dateiInput.style.display = "none";
+
+    document.body.appendChild(dateiInput);
 
     dateiInput.addEventListener("change", async function() {
+        const dateien = Array.from(dateiInput.files || []);
 
-        const dateien = Array.from(dateiInput.files);
+        dateiInput.remove();
 
         if (dateien.length !== 2) {
             alert(
                 "Bitte genau zwei Dateien auswählen: " +
-                "eine Masterdatei und eine Exportdatei."
+                "die Masterdatei und den Kontroll-Export."
             );
             return;
         }
 
-        const masterDateien = dateien.filter(
-            datei => !datei.name.toLowerCase().includes("export")
+        await kontrollenZusammenfuehrenMitDateien(
+            dateien.map(file => ({
+                name: file.name,
+                file,
+                handle: null
+            }))
         );
-
-        const exportDateien = dateien.filter(
-            datei => datei.name.toLowerCase().includes("export")
-        );
-
-        if (
-            masterDateien.length !== 1 ||
-            exportDateien.length !== 1
-        ) {
-            alert(
-                "Die Dateien konnten nicht eindeutig zugeordnet werden.\n\n" +
-                "Die Masterdatei darf im Namen nicht «Export» enthalten. " +
-                "Die Exportdatei muss «Export» im Dateinamen enthalten."
-            );
-            return;
-        }
-
-        if (typeof ExcelJS === "undefined") {
-            alert("Die ExcelJS-Bibliothek wurde nicht geladen.");
-            return;
-        }
-
-        const bestaetigt = confirm(
-            "Folgende Dateien werden zusammengeführt:\n\n" +
-            "Master: " + masterDateien[0].name + "\n" +
-            "Export: " + exportDateien[0].name + "\n\n" +
-            "Möchtest du fortfahren?"
-        );
-
-        if (!bestaetigt) {
-            return;
-        }
-
-        try {
-
-            const master = new ExcelJS.Workbook();
-            const exportWorkbook = new ExcelJS.Workbook();
-
-            await master.xlsx.load(
-                await masterDateien[0].arrayBuffer()
-            );
-
-            await exportWorkbook.xlsx.load(
-                await exportDateien[0].arrayBuffer()
-            );
-
-            const exportSheet =
-                exportWorkbook.getWorksheet("Kontroll-Export");
-
-            if (!exportSheet) {
-                alert(
-                    "In der Exportdatei wurde das Tabellenblatt " +
-                    "«Kontroll-Export» nicht gefunden."
-                );
-                return;
-            }
-
-            const exportIDs =
-                exportWorkbook.getWorksheet("_KontrollIDs");
-
-            if (!exportIDs) {
-                alert(
-                    "Das interne Tabellenblatt «_KontrollIDs» fehlt " +
-                    "in der Exportdatei. Der Export kann nicht sicher " +
-                    "zusammengeführt werden."
-                );
-                return;
-            }
-
-            let masterIDs =
-                master.getWorksheet("_KontrollIDs");
-
-            if (!masterIDs) {
-                masterIDs = master.addWorksheet("_KontrollIDs");
-                masterIDs.state = "veryHidden";
-
-                masterIDs.columns = [
-                    { header: "Kontroll-ID", key: "id", width: 40 },
-                    { header: "Studio-ID", key: "studioId", width: 30 }
-                ];
-            }
-
-            // Bereits vorhandene IDs erfassen
-            const vorhandeneIDs = new Set();
-
-            masterIDs.eachRow((row, rowNumber) => {
-                if (rowNumber === 1) {
-                    return;
-                }
-
-                const id = row.getCell(1).value;
-
-                if (id) {
-                    vorhandeneIDs.add(String(id));
-                }
-            });
-
-            // IDs aus dem Export auslesen
-            const exportIDZuordnung = new Map();
-
-            exportIDs.eachRow((row, rowNumber) => {
-                if (rowNumber === 1) {
-                    return;
-                }
-
-                const id = row.getCell(1).value;
-                const studioId = row.getCell(2).value;
-
-                if (id) {
-                    exportIDZuordnung.set(String(id), studioId);
-                }
-            });
-
-            let uebernommen = 0;
-            let bereitsVorhanden = 0;
-            let nichtGefunden = 0;
-
-            // Exportzeilen durchgehen
-            exportSheet.eachRow((exportRow, rowNumber) => {
-
-                if (rowNumber === 1) {
-                    return;
-                }
-
-                const exportStudioId =
-                    exportRow.getCell(1).value;
-
-                const ort =
-                    String(exportRow.getCell(2).value || "").trim();
-
-                const adresse =
-                    String(exportRow.getCell(3).value || "").trim();
-
-                const etablissement =
-                    String(exportRow.getCell(4).value || "").trim();
-
-                const kontrolle =
-                    String(exportRow.getCell(7).value || "").trim();
-
-                if (!kontrolle) {
-                    return;
-                }
-
-                // Kontroll-ID über die Studio-ID zuordnen
-                let kontrollID = null;
-
-                for (const [id, studioId] of exportIDZuordnung) {
-                    if (
-                        String(id) &&
-                        String(studioId) === String(exportStudioId)
-                    ) {
-                        // Eine Studio-ID kann mehrere Kontrollen haben.
-                        // Deshalb wird die ID anhand der Zeilenposition
-                        // weiter unten nochmals eindeutig bestimmt.
-                        kontrollID = id;
-                        break;
-                    }
-                }
-
-                // Die Kontroll-ID anhand der entsprechenden Exportzeile
-                // bestimmen. Die Reihenfolge entspricht dem Export.
-                const idZeile = exportIDs.getRow(rowNumber);
-
-                if (idZeile && idZeile.getCell(1).value) {
-                    kontrollID = String(idZeile.getCell(1).value);
-                }
-
-                if (!kontrollID) {
-                    return;
-                }
-
-                if (vorhandeneIDs.has(kontrollID)) {
-                    bereitsVorhanden++;
-                    return;
-                }
-
-                // Passendes Studio in der Masterdatei suchen
-                let zielZeile = null;
-
-                master.eachSheet(sheet => {
-
-                    if (
-                        sheet.name === "_KontrollIDs" ||
-                        zielZeile
-                    ) {
-                        return;
-                    }
-
-                    sheet.eachRow((row, nummer) => {
-
-                        if (nummer === 1 || zielZeile) {
-                            return;
-                        }
-
-                        const masterOrt =
-                            String(row.getCell(1).value || "").trim();
-
-                        const masterAdresse =
-                            String(row.getCell(2).value || "").trim();
-
-                        const masterEtablissement =
-                            String(row.getCell(3).value || "").trim();
-
-                        if (
-                            masterOrt === ort &&
-                            masterAdresse === adresse &&
-                            masterEtablissement === etablissement
-                        ) {
-                            zielZeile = row;
-                        }
-                    });
-                });
-
-                if (!zielZeile) {
-                    nichtGefunden++;
-                    return;
-                }
-
-                // Bestehende Kontrollen in Spalte E ergänzen
-                const bisherigerText =
-                    String(zielZeile.getCell(5).value || "").trim();
-
-                zielZeile.getCell(5).value =
-                    bisherigerText
-                        ? bisherigerText + "\n\n" + kontrolle
-                        : kontrolle;
-
-                // ID in Masterdatei eintragen
-                masterIDs.addRow([
-                    kontrollID,
-                    exportStudioId
-                ]);
-
-                vorhandeneIDs.add(kontrollID);
-
-                uebernommen++;
-            });
-
-            if (uebernommen === 0) {
-                alert(
-                    "Es wurden keine neuen Kontrollen übernommen.\n\n" +
-                    "Bereits vorhanden: " + bereitsVorhanden + "\n" +
-                    "Nicht zugeordnete Studios: " + nichtGefunden
-                );
-                return;
-            }
-
-            const buffer = await master.xlsx.writeBuffer();
-
-            const dateiname =
-                masterDateien[0].name.replace(/\.xlsx$/i, "") +
-                "-zusammengefuehrt.xlsx";
-
-            const blob = new Blob(
-                [buffer],
-                {
-                    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                }
-            );
-
-// Excel-Datei direkt herunterladen
-
-const url = URL.createObjectURL(blob);
-
-const link = document.createElement("a");
-
-link.href = url;
-link.download = dateiname;
-
-document.body.appendChild(link);
-link.click();
-link.remove();
-
-setTimeout(() => {
-    URL.revokeObjectURL(url);
-}, 1000);
-            alert(
-                "Zusammenführung abgeschlossen!\n\n" +
-                "Neu übernommen: " + uebernommen + "\n" +
-                "Bereits vorhanden: " + bereitsVorhanden + "\n" +
-                "Nicht zugeordnete Studios: " + nichtGefunden
-            );
-
-} catch (fehler) {
-
-    console.error("Fehler beim Zusammenführen:", fehler);
-
-    alert(
-        "Fehler beim Zusammenführen:\n\n" +
-        (fehler.message || fehler)
-    );
-}
-    });
+    }, { once: true });
 
     dateiInput.click();
 }
 
+async function kontrollenZusammenfuehrenMitDateien(dateien) {
+    const masterDateien = dateien.filter(
+        datei => !datei.name.toLowerCase().includes("export")
+    );
+
+    const exportDateien = dateien.filter(
+        datei => datei.name.toLowerCase().includes("export")
+    );
+
+    if (
+        masterDateien.length !== 1 ||
+        exportDateien.length !== 1
+    ) {
+        alert(
+            "Die Dateien konnten nicht eindeutig zugeordnet werden.\n\n" +
+            "Bitte wähle eine Masterdatei (Dateiname ohne «Export») " +
+            "und eine Exportdatei (Dateiname mit «Export») aus."
+        );
+        return;
+    }
+
+    if (typeof ExcelJS === "undefined") {
+        alert("Die ExcelJS-Bibliothek wurde nicht geladen.");
+        return;
+    }
+
+    const masterDatei = masterDateien[0];
+    const exportDatei = exportDateien[0];
+
+    const bestaetigt = confirm(
+        "Die ausgewählte Masterdatei wird aktualisiert:\n\n" +
+        "Masterdatei: " + masterDatei.name + "\n" +
+        "Kontroll-Export: " + exportDatei.name + "\n\n" +
+        "Die neuen Kontrollen werden in die Masterdatei übernommen. " +
+        "Der Dateiname bleibt unverändert.\n\n" +
+        "Möchtest du fortfahren?"
+    );
+
+    if (!bestaetigt) return;
+
+    try {
+        const master = new ExcelJS.Workbook();
+        const exportWorkbook = new ExcelJS.Workbook();
+
+        await master.xlsx.load(await masterDatei.file.arrayBuffer());
+        await exportWorkbook.xlsx.load(await exportDatei.file.arrayBuffer());
+
+        const exportSheet =
+            exportWorkbook.getWorksheet("Kontroll-Export");
+
+        const exportIDs =
+            exportWorkbook.getWorksheet("_KontrollIDs");
+
+        if (!exportSheet || !exportIDs) {
+            throw new Error(
+                "In der Exportdatei fehlt das Tabellenblatt " +
+                "«Kontroll-Export» oder «_KontrollIDs». " +
+                "Bitte erstelle den Export erneut mit der App."
+            );
+        }
+
+        let masterIDs = master.getWorksheet("_KontrollIDs");
+
+        if (!masterIDs) {
+            masterIDs = master.addWorksheet("_KontrollIDs");
+            masterIDs.state = "veryHidden";
+            masterIDs.columns = [
+                { header: "Kontroll-ID", key: "id", width: 40 },
+                { header: "Studio-ID", key: "studioId", width: 30 }
+            ];
+        }
+
+        const vorhandeneIDs = new Set();
+
+        masterIDs.eachRow((row, rowNumber) => {
+            if (rowNumber === 1) return;
+
+            const id = row.getCell(1).value;
+            if (id) vorhandeneIDs.add(String(id));
+        });
+
+        let uebernommen = 0;
+        let bereitsVorhanden = 0;
+        let nichtGefunden = 0;
+        let mehrdeutig = 0;
+        let fehlerhafteExportzeilen = 0;
+
+        function zellenText(wert) {
+            if (wert === null || wert === undefined) return "";
+
+            if (typeof wert === "object") {
+                if (wert.text) return String(wert.text);
+                if (Array.isArray(wert.richText)) {
+                    return wert.richText.map(t => t.text || "").join("");
+                }
+                if (wert.result !== undefined) return String(wert.result);
+            }
+
+            return String(wert);
+        }
+
+        // Exportzeilen und ID-Zeilen sind beim App-Export zeilengleich.
+        exportSheet.eachRow((exportRow, rowNumber) => {
+            if (rowNumber === 1) return;
+
+            const exportStudioId =
+                zellenText(exportRow.getCell(1).value).trim();
+
+            const ort =
+                zellenText(exportRow.getCell(2).value).trim();
+
+            const adresse =
+                zellenText(exportRow.getCell(3).value).trim();
+
+            const etablissement =
+                zellenText(exportRow.getCell(4).value).trim();
+
+            const kontrolle =
+                zellenText(exportRow.getCell(7).value).trim();
+
+            if (!kontrolle) return;
+
+            const idZeile = exportIDs.getRow(rowNumber);
+            const kontrollID =
+                zellenText(idZeile.getCell(1).value).trim();
+            const idStudioId =
+                zellenText(idZeile.getCell(2).value).trim();
+
+            if (
+                !kontrollID ||
+                !exportStudioId ||
+                idStudioId !== exportStudioId
+            ) {
+                fehlerhafteExportzeilen++;
+                return;
+            }
+
+            if (vorhandeneIDs.has(kontrollID)) {
+                bereitsVorhanden++;
+                return;
+            }
+
+            // Studio anhand aller drei Stammdaten eindeutig zuordnen.
+            const treffer = [];
+
+            master.eachSheet(sheet => {
+                if (sheet.name === "_KontrollIDs") return;
+
+                sheet.eachRow((row, nummer) => {
+                    if (nummer === 1) return;
+
+                    const masterOrt =
+                        zellenText(row.getCell(1).value).trim();
+
+                    const masterAdresse =
+                        zellenText(row.getCell(2).value).trim();
+
+                    const masterEtablissement =
+                        zellenText(row.getCell(3).value).trim();
+
+                    if (
+                        masterOrt === ort &&
+                        masterAdresse === adresse &&
+                        masterEtablissement === etablissement
+                    ) {
+                        treffer.push(row);
+                    }
+                });
+            });
+
+            if (treffer.length === 0) {
+                nichtGefunden++;
+                return;
+            }
+
+            // Bei doppelten Stammdatensätzen nicht auf Verdacht schreiben.
+            if (treffer.length > 1) {
+                mehrdeutig++;
+                return;
+            }
+
+            const zielZeile = treffer[0];
+            const bisherigerText =
+                zellenText(zielZeile.getCell(5).value).trim();
+
+            zielZeile.getCell(5).value = bisherigerText
+                ? bisherigerText + "\n\n" + kontrolle
+                : kontrolle;
+
+            masterIDs.addRow([kontrollID, exportStudioId]);
+            vorhandeneIDs.add(kontrollID);
+            uebernommen++;
+        });
+
+        if (uebernommen === 0) {
+            alert(
+                "Es wurden keine neuen Kontrollen übernommen.\n\n" +
+                "Bereits vorhanden: " + bereitsVorhanden + "\n" +
+                "Studio nicht gefunden: " + nichtGefunden + "\n" +
+                "Mehrdeutige Studio-Zuordnung: " + mehrdeutig + "\n" +
+                "Fehlerhafte Exportzeilen: " + fehlerhafteExportzeilen
+            );
+            return;
+        }
+
+        const buffer = await master.xlsx.writeBuffer();
+
+        const blob = new Blob(
+            [buffer],
+            {
+                type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            }
+        );
+
+        if (masterDatei.handle) {
+            // Direkt in genau die ausgewählte Masterdatei schreiben.
+            const schreibvorgang =
+                await masterDatei.handle.createWritable();
+
+            await schreibvorgang.write(blob);
+            await schreibvorgang.close();
+
+            alert(
+                "Die ausgewählte Masterdatei wurde aktualisiert.\n\n" +
+                "Datei: " + masterDatei.name + "\n" +
+                "Neu übernommen: " + uebernommen + "\n" +
+                "Bereits vorhanden: " + bereitsVorhanden + "\n" +
+                "Studio nicht gefunden: " + nichtGefunden + "\n" +
+                "Mehrdeutige Studio-Zuordnung: " + mehrdeutig + "\n" +
+                "Fehlerhafte Exportzeilen: " + fehlerhafteExportzeilen
+            );
+
+        } else {
+            // Browser ohne Dateischreibzugriff: Download mit Originalnamen.
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement("a");
+
+            link.href = url;
+            link.download = masterDatei.name;
+
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+            alert(
+                "Die aktualisierte Masterdatei wurde zum Download bereitgestellt.\n\n" +
+                "Dateiname: " + masterDatei.name + "\n\n" +
+                "Hinweis: Dieser Browser kann die vorhandene Datei nicht " +
+                "direkt überschreiben. Falls er einen neuen Dateinamen " +
+                "vorschlägt, wähle beim Speichern den ursprünglichen " +
+                "Speicherort und bestätige das Ersetzen.\n\n" +
+                "Neu übernommen: " + uebernommen + "\n" +
+                "Bereits vorhanden: " + bereitsVorhanden + "\n" +
+                "Studio nicht gefunden: " + nichtGefunden + "\n" +
+                "Mehrdeutige Studio-Zuordnung: " + mehrdeutig + "\n" +
+                "Fehlerhafte Exportzeilen: " + fehlerhafteExportzeilen
+            );
+        }
+
+    } catch (fehler) {
+        console.error("Fehler beim Zusammenführen:", fehler);
+
+        alert(
+            "Fehler beim Zusammenführen oder Speichern:\n\n" +
+            (fehler.message || fehler) +
+            "\n\nDie Masterdatei wurde möglicherweise nicht aktualisiert."
+        );
+    }
+}
 
 // ==========================================
 // GESPEICHERTE EXCEL-DATEI WIEDERHERSTELLEN
