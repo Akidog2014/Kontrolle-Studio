@@ -305,7 +305,7 @@ function startseite() {
 
     app.innerHTML = `
         <section>
-            <h2>Studio-Kontrolle 4</h2>
+            <h2>Studio-Kontrolle 5</h2>
 
             <p>
                 Mitarbeiter:
@@ -1939,42 +1939,22 @@ async function kontrollenZusammenfuehren() {
                 }
             );
 
-            // Speicherdialog: Masterdatei bewusst auswählen
-            if (window.showSaveFilePicker) {
+// Excel-Datei direkt herunterladen
 
-                const handle = await window.showSaveFilePicker({
-                    suggestedName: dateiname,
-                    types: [{
-                        description: "Excel-Datei",
-                        accept: {
-                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": [
-                                ".xlsx"
-                            ]
-                        }
-                    }]
-                });
+const url = URL.createObjectURL(blob);
 
-                const writable = await handle.createWritable();
+const link = document.createElement("a");
 
-                await writable.write(blob);
-                await writable.close();
+link.href = url;
+link.download = dateiname;
 
-            } else {
+document.body.appendChild(link);
+link.click();
+link.remove();
 
-                const url = URL.createObjectURL(blob);
-
-                const link = document.createElement("a");
-
-                link.href = url;
-                link.download = dateiname;
-
-                document.body.appendChild(link);
-                link.click();
-                link.remove();
-
-                URL.revokeObjectURL(url);
-            }
-
+setTimeout(() => {
+    URL.revokeObjectURL(url);
+}, 1000);
             alert(
                 "Zusammenführung abgeschlossen!\n\n" +
                 "Neu übernommen: " + uebernommen + "\n" +
