@@ -305,7 +305,7 @@ function startseite() {
 
     app.innerHTML = `
         <section>
-            <h2>Studio-Kontrolle 11</h2>
+            <h2>Studio-Kontrolle 12</h2>
 
             <p>
                 Mitarbeiter:
@@ -840,8 +840,8 @@ function fotoAlsDataUrl(blob) {
 
 
 // PDF-Bericht für ein Studio erstellen
-// mitFotos = true: nur die letzte Kontrolle mit Fotos
-// mitFotos = false: alle bisherigen Kontrollen ohne Fotos
+// mitFotos = true: letzte neu erfasste Kontrolle mit Fotos
+// mitFotos = false: Excel-Kontrollen und alle neu erfassten Kontrollen
 
 async function pdfBerichtErstellen(studioId, mitFotos = false) {
 
@@ -862,14 +862,16 @@ async function pdfBerichtErstellen(studioId, mitFotos = false) {
     const kontrollen = [
         ...(kontrollHistorie[studioId] || [])
     ].sort((a, b) =>
-        a.zeitpunkt.localeCompare(b.zeitpunkt)
+        String(a.zeitpunkt || "").localeCompare(
+            String(b.zeitpunkt || "")
+        )
     );
 
     let ausgewaehlteKontrollen = kontrollen;
 
     if (mitFotos) {
         if (kontrollen.length === 0) {
-            alert("Für dieses Studio gibt es noch keine Kontrolle.");
+            alert("Für dieses Studio gibt es noch keine neu erfasste Kontrolle.");
             return;
         }
 
@@ -893,15 +895,17 @@ async function pdfBerichtErstellen(studioId, mitFotos = false) {
         let y = 20;
 
         function platzPruefen(hoehe) {
-
             if (y + hoehe > seitenHoehe - 25) {
                 pdf.addPage();
                 y = 20;
             }
         }
 
-        function textSchreiben(text, groesse = 10, fett = false) {
-
+        function textSchreiben(
+            text,
+            groesse = 10,
+            fett = false
+        ) {
             pdf.setFont(
                 "helvetica",
                 fett ? "bold" : "normal"
@@ -922,7 +926,6 @@ async function pdfBerichtErstellen(studioId, mitFotos = false) {
         }
 
         function trennlinie() {
-
             platzPruefen(12);
 
             pdf.setDrawColor(180, 180, 180);
@@ -937,84 +940,42 @@ async function pdfBerichtErstellen(studioId, mitFotos = false) {
             y += 8;
         }
 
-        // Kopfbereich
-        pdf.setFont("helvetica", "bold");
-        pdf.setFontSize(20);
+        function abschnittTitel(titel) {
+            platzPruefen(18);
 
-        pdf.text(
-            "STUDIO-KONTROLLBERICHT",
-            rand,
-            y
-        );
+            y += 4;
 
-        y += 15;
+            pdf.setFont("helvetica", "bold");
+            pdf.setFontSize(13);
+            pdf.setTextColor(40, 60, 80);
 
-        textSchreiben(
-            studio.etablissement,
-            16,
-            true
-        );
+            pdf.text(titel, rand, y);
 
-        textSchreiben(
-            "Berichtsdatum: " +
-            new Date().toLocaleDateString("de-CH")
-        );
+            y += 9;
 
-        y += 3;
-
-        trennlinie();
-
-        // Studioangaben
-        textSchreiben(
-            "STUDIOANGABEN",
-            13,
-            true
-        );
-
-        textSchreiben("Ort: " + (studio.ort || "-"));
-        textSchreiben("Adresse: " + (studio.adresse || "-"));
-        textSchreiben("Gebäude: " + (studio.gebaeude || "-"));
-        textSchreiben("Kontakt: " + (studio.kontakt || "-"));
-        textSchreiben("Bemerkung: " + (studio.bemerkung || "-"));
-
-
-        y += 5;
-
-        trennlinie();
-
-        // Bisherige Kontrollen aus der Excel-Datei
-        // Nur im Gesamtbericht ohne Fotos anzeigen
-
-        if (!mitFotos && studio.kontrollen) {
-
-            textSchreiben(
-                "BISHERIGE KONTROLLEN (EXCEL)",
-                14,
-                true
-            );
-
-            const excelText = String(studio.kontrollen);
-
-            const excelZeilen = excelText.split(/\r?\n/);
-
-            for (const zeile of excelZeilen) {
-
-                if (zeile.trim() !== "") {
-                    textSchreiben(zeile, 10);
-                }
-            }
-
-            y += 5;
-
-            trennlinie();
+            pdf.setTextColor(0, 0, 0);
         }
 
-        // Fotos nur bei der letzten Kontrolle laden
+        function kontrollKopf(titel) {
+            platzPruefen(18);
 
+            y += 3;
+
+            pdf.setFont("helvetica", "bold");
+            pdf.setFontSize(11);
+            pdf.setTextColor(40, 60, 80);
+
+            pdf.text(titel, rand, y);
+
+            y += 8;
+
+            pdf.setTextColor(0, 0, 0);
+        }
+
+        // Fotos für die letzte Kontrolle laden
         let fotos = [];
 
         if (mitFotos) {
-
             const alleFotos =
                 await studioFotosLaden(studioId);
 
@@ -1028,17 +989,96 @@ async function pdfBerichtErstellen(studioId, mitFotos = false) {
             );
         }
 
-        // Kontrollübersicht
-        textSchreiben(
-            "KONTROLLHISTORIE",
-            14,
-            true
+        // Kopfbereich
+        pdf.setFont("helvetica", "bold");
+        pdf.setFontSize(19);
+        pdf.setTextColor(35, 55, 75);
+
+        pdf.text(
+            "STUDIO-KONTROLLBERICHT",
+            rand,
+            y
         );
 
-        textSchreiben(
+        y += 13;
+
+        pdf.setFontSize(15);
+
+        pdf.text(
+            String(studio.etablissement || ""),
+            rand,
+            y
+        );
+
+        y += 9;
+
+        pdf.setFont("helvetica", "normal");
+        pdf.setFontSize(9);
+        pdf.setTextColor(100, 100, 100);
+
+        pdf.text(
+            "Berichtsdatum: " +
+            new Date().toLocaleDateString("de-CH"),
+            rand,
+            y
+        );
+
+        y += 7;
+
+        pdf.setTextColor(0, 0, 0);
+
+        trennlinie();
+
+        // 1. Studioangaben
+        abschnittTitel("1. STUDIOANGABEN");
+
+        textSchreiben("Ort: " + (studio.ort || "-"));
+        textSchreiben("Adresse: " + (studio.adresse || "-"));
+        textSchreiben("Gebäude: " + (studio.gebaeude || "-"));
+        textSchreiben("Kontakt: " + (studio.kontakt || "-"));
+        textSchreiben("Bemerkung: " + (studio.bemerkung || "-"));
+
+        trennlinie();
+
+        // 2. Bisherige Excel-Kontrollen
+        if (!mitFotos) {
+
+            abschnittTitel("2. BISHERIGE KONTROLLEN – EXCEL");
+
+            const excelText = String(
+                studio.kontrollen || ""
+            ).trim();
+
+            if (excelText) {
+
+                const zeilen = excelText.split(/\r?\n/);
+
+                for (const zeile of zeilen) {
+
+                    if (!zeile.trim()) {
+                        y += 3;
+                        continue;
+                    }
+
+                    textSchreiben(zeile.trim(), 10);
+                }
+
+            } else {
+
+                textSchreiben(
+                    "Keine bisherigen Excel-Kontrollen vorhanden."
+                );
+
+            }
+
+            trennlinie();
+        }
+
+        // 3. Neu erfasste Kontrollen
+        abschnittTitel(
             mitFotos
-                ? "Bericht der letzten Kontrolle"
-                : "Chronologische Übersicht aller bisherigen Kontrollen"
+                ? "2. NEUE KONTROLLE"
+                : "3. NEU ERFASSTE KONTROLLEN"
         );
 
         textSchreiben(
@@ -1046,40 +1086,35 @@ async function pdfBerichtErstellen(studioId, mitFotos = false) {
             ausgewaehlteKontrollen.length
         );
 
-        y += 3;
-
         if (ausgewaehlteKontrollen.length === 0) {
 
             textSchreiben(
-                "Für dieses Studio sind noch keine Kontrollen vorhanden."
+                "Noch keine neu erfassten Kontrollen vorhanden."
             );
 
         }
 
-        // Einzelne Kontrollen
-        for (let index = 0;
-             index < ausgewaehlteKontrollen.length;
-             index++) {
+        for (
+            let index = 0;
+            index < ausgewaehlteKontrollen.length;
+            index++
+        ) {
 
             const kontrolle =
                 ausgewaehlteKontrollen[index];
 
-            // Kontrollblock vorbereiten
-            platzPruefen(35);
-
-            y += 5;
+            y += 4;
 
             trennlinie();
 
-            textSchreiben(
+            kontrollKopf(
                 "KONTROLLE " +
                 (index + 1) +
                 " – " +
-                kontrolle.datum +
+                (kontrolle.datum || "") +
                 " / " +
-                kontrolle.uhrzeit + " Uhr",
-                12,
-                true
+                (kontrolle.uhrzeit || "") +
+                " Uhr"
             );
 
             textSchreiben(
@@ -1092,7 +1127,6 @@ async function pdfBerichtErstellen(studioId, mitFotos = false) {
                 (kontrolle.personen || "0")
             );
 
-            // Feststellungen ohne Nullwerte
             const feststellungen = String(
                 kontrolle.feststellungen || ""
             )
@@ -1127,13 +1161,11 @@ async function pdfBerichtErstellen(studioId, mitFotos = false) {
 
             } else {
 
-                textSchreiben(
-                    "Keine Feststellungen."
-                );
+                textSchreiben("Keine Feststellungen.");
 
             }
 
-            // Fotos nur im Bericht der letzten Kontrolle
+            // Fotos der letzten Kontrolle
             if (mitFotos) {
 
                 const kontrollFotos = fotos.filter(
@@ -1142,12 +1174,12 @@ async function pdfBerichtErstellen(studioId, mitFotos = false) {
                         String(kontrolle.id)
                 );
 
-                if (kontrollFotos.length === 0) {
+                textSchreiben("Kontrollfotos", 10, true);
 
+                if (kontrollFotos.length === 0) {
                     textSchreiben(
                         "Keine Fotos zu dieser Kontrolle vorhanden."
                     );
-
                 }
 
                 for (const foto of kontrollFotos) {
@@ -1193,7 +1225,7 @@ async function pdfBerichtErstellen(studioId, mitFotos = false) {
 
                         textSchreiben(
                             "Ein Foto konnte nicht eingefügt werden: " +
-                            foto.dateiname
+                            (foto.dateiname || "")
                         );
 
                     }
@@ -1203,7 +1235,7 @@ async function pdfBerichtErstellen(studioId, mitFotos = false) {
             y += 5;
         }
 
-        // Seitenzahlen einfügen
+        // Seitenzahlen und Fusszeile
         const seitenAnzahl =
             pdf.internal.getNumberOfPages();
 
@@ -1211,12 +1243,12 @@ async function pdfBerichtErstellen(studioId, mitFotos = false) {
 
             pdf.setPage(i);
 
-            pdf.setFontSize(9);
             pdf.setFont("helvetica", "normal");
-            pdf.setTextColor(100, 100, 100);
+            pdf.setFontSize(8);
+            pdf.setTextColor(110, 110, 110);
 
             pdf.text(
-                studio.etablissement,
+                String(studio.etablissement || ""),
                 rand,
                 seitenHoehe - 10
             );
@@ -1229,9 +1261,9 @@ async function pdfBerichtErstellen(studioId, mitFotos = false) {
             );
         }
 
-        // PDF-Dateiname
+        // Dateiname
         const sichererName =
-            studio.etablissement.replace(
+            String(studio.etablissement || "Studio").replace(
                 /[^a-zA-Z0-9äöüÄÖÜß_-]/g,
                 "_"
             );
@@ -1246,7 +1278,7 @@ async function pdfBerichtErstellen(studioId, mitFotos = false) {
             zusatz +
             ".pdf";
 
-        // PDF als Datei erzeugen
+        // PDF für die iPhone-Teilen-Funktion bereitstellen
         const pdfBlob = pdf.output("blob");
 
         const pdfDatei = new File(
@@ -1255,7 +1287,6 @@ async function pdfBerichtErstellen(studioId, mitFotos = false) {
             { type: "application/pdf" }
         );
 
-        // PDF direkt über die iPhone-Teilen-Funktion übergeben
         if (
             navigator.share &&
             navigator.canShare &&
@@ -1291,6 +1322,7 @@ async function pdfBerichtErstellen(studioId, mitFotos = false) {
         );
     }
 }
+
 
 
 
