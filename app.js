@@ -305,7 +305,7 @@ function startseite() {
 
     app.innerHTML = `
         <section>
-            <h2>Studio-Kontrolle 7</h2>
+            <h2>Studio-Kontrolle 8</h2>
 
             <p>
                 Mitarbeiter:
@@ -466,15 +466,19 @@ function studioAnzeigen(id) {
 
             <div id="studioFotoListe"></div>
 
-            <div style="margin-top: 35px;">
-                <button id="berichtErstellen">
-                    Bericht erstellen
-                </button>
+<div style="margin-top: 35px;">
+    <button id="berichtErstellenMitFoto">
+        Bericht erstellen inkl. Foto
+    </button>
 
-                <button id="studioFotosTeilen">
-                    Alle Fotos per E-Mail teilen
-                </button>
-            </div>
+    <button id="berichtErstellen">
+        Bericht erstellen
+    </button>
+
+    <button id="studioFotosTeilen">
+        Alle Fotos per E-Mail teilen
+    </button>
+</div>
 
             <div style="display:block;">
                 <button id="excelKontrollenButton">
@@ -547,10 +551,15 @@ function studioAnzeigen(id) {
             kontrolleErfassen(id);
         });
 
-    document.getElementById("berichtErstellen")
-        .addEventListener("click", () => {
-            pdfBerichtErstellen(id);
-        });
+document.getElementById("berichtErstellenMitFoto")
+    .addEventListener("click", () => {
+        pdfBerichtErstellen(id, true);
+    });
+
+document.getElementById("berichtErstellen")
+    .addEventListener("click", () => {
+        pdfBerichtErstellen(id, false);
+    });
 
     document.getElementById("zurueck")
         .addEventListener("click", studiosuche);
@@ -827,8 +836,12 @@ function fotoAlsDataUrl(blob) {
 }
 
 
+
 // PDF-Bericht für ein Studio erstellen
-async function pdfBerichtErstellen(studioId) {
+// mitFotos = true: nur die aktuelle Kontrolle mit Fotos
+// mitFotos = false: alle bisherigen Kontrollen ohne Fotos
+
+async function pdfBerichtErstellen(studioId, mitFotos = false) {
 
     if (!window.jspdf || !window.jspdf.jsPDF) {
         alert("Die PDF-Bibliothek wurde nicht geladen.");
@@ -850,9 +863,23 @@ async function pdfBerichtErstellen(studioId) {
         a.zeitpunkt.localeCompare(b.zeitpunkt)
     );
 
-    try {
-        const { jsPDF } = window.jspdf;
+    // Bei einem Bericht mit Fotos nur die letzte Kontrolle verwenden
+    let ausgewaehlteKontrollen = kontrollen;
 
+    if (mitFotos) {
+        if (kontrollen.length === 0) {
+            alert("Für dieses Studio gibt es noch keine Kontrolle.");
+            return;
+        }
+
+        ausgewaehlteKontrollen = [
+            kontrollen[kontrollen.length - 1]
+        ];
+    }
+
+    try {
+
+        const { jsPDF } = window.jspdf;
         const pdf = new jsPDF();
 
         const seitenBreite =
@@ -862,7 +889,6 @@ async function pdfBerichtErstellen(studioId) {
             pdf.internal.pageSize.getHeight();
 
         const rand = 20;
-
         let y = 20;
 
         function platzPruefen(hoehe) {
@@ -873,6 +899,7 @@ async function pdfBerichtErstellen(studioId) {
         }
 
         function textSchreiben(text, groesse = 10, fett = false) {
+
             pdf.setFont(
                 "helvetica",
                 fett ? "bold" : "normal"
@@ -924,17 +951,33 @@ async function pdfBerichtErstellen(studioId) {
 
         y += 8;
 
-        // Fotos laden
-        const fotos = await studioFotosLaden(studioId);
+        // Fotos nur für den Bericht der aktuellen Kontrolle laden
+        let fotos = [];
+
+        if (mitFotos) {
+            const alleFotos = await studioFotosLaden(studioId);
+
+            const aktuelleKontrolle = ausgewaehlteKontrollen[0];
+
+            fotos = alleFotos.filter(
+                foto =>
+                    String(foto.kontrolleId) ===
+                    String(aktuelleKontrolle.id)
+            );
+        }
 
         // Kontrollen
-        textSchreiben("DURCHGEFÜHRTE KONTROLLEN", 13, true);
+        textSchreiben(
+            "DURCHGEFÜHRTE KONTROLLEN",
+            13,
+            true
+        );
 
-        if (kontrollen.length === 0) {
+        if (ausgewaehlteKontrollen.length === 0) {
             textSchreiben("Noch keine Kontrollen vorhanden.");
         }
 
-        for (const kontrolle of kontrollen) {
+        for (const kontrolle of ausgewaehlteKontrollen) {
 
             platzPruefen(20);
 
@@ -965,6 +1008,7 @@ async function pdfBerichtErstellen(studioId) {
                 .split("|")
                 .map(eintrag => eintrag.trim())
                 .filter(eintrag => {
+
                     const treffer = eintrag.match(
                         /:\s*(-?\d+(?:[.,]\d+)?)\s*$/
                     );
@@ -987,107 +1031,68 @@ async function pdfBerichtErstellen(studioId) {
                 )
             );
 
-            // Fotos dieser Kontrolle
-            const kontrollFotos = fotos.filter(
-                foto => foto.kontrolleId === kontrolle.id
-            );
+            // Fotos dieser Kontrolle einfügen
+            if (mitFotos) {
 
-            for (const foto of kontrollFotos) {
+                const kontrollFotos = fotos.filter(
+                    foto =>
+                        String(foto.kontrolleId) ===
+                        String(kontrolle.id)
+                );
 
-                try {
-                    const dataUrl =
-                        await fotoAlsDataUrl(foto.bild);
-
-                    const bildInfo =
-                        pdf.getImageProperties(dataUrl);
-
-                    const maxBreite =
-                        seitenBreite - rand * 2;
-
-                    const maxHoehe = 110;
-
-                    const faktor = Math.min(
-                        maxBreite / bildInfo.width,
-                        maxHoehe / bildInfo.height
-                    );
-
-                    const bildBreite =
-                        bildInfo.width * faktor;
-
-                    const bildHoehe =
-                        bildInfo.height * faktor;
-
-                    platzPruefen(bildHoehe + 15);
-
-                    pdf.addImage(
-                        dataUrl,
-                        undefined,
-                        rand,
-                        y,
-                        bildBreite,
-                        bildHoehe
-                    );
-
-                    y += bildHoehe + 10;
-
-                } catch (fotoFehler) {
+                if (kontrollFotos.length === 0) {
                     textSchreiben(
-                        "Ein Foto konnte nicht eingefügt werden: " +
-                        foto.dateiname
+                        "Keine Fotos zu dieser Kontrolle vorhanden."
                     );
                 }
-            }
-        }
 
-        // Ältere Fotos ohne Kontrollzuordnung aufnehmen
-        const weitereFotos = fotos.filter(
-            foto => !foto.kontrolleId
-        );
+                for (const foto of kontrollFotos) {
 
-        if (weitereFotos.length > 0) {
+                    try {
 
-            y += 5;
+                        const dataUrl =
+                            await fotoAlsDataUrl(foto.bild);
 
-            textSchreiben("WEITERE STUDIOFOTOS", 13, true);
+                        const bildInfo =
+                            pdf.getImageProperties(dataUrl);
 
-            for (const foto of weitereFotos) {
+                        const maxBreite =
+                            seitenBreite - rand * 2;
 
-                try {
-                    const dataUrl =
-                        await fotoAlsDataUrl(foto.bild);
+                        const maxHoehe = 110;
 
-                    const bildInfo =
-                        pdf.getImageProperties(dataUrl);
+                        const faktor = Math.min(
+                            maxBreite / bildInfo.width,
+                            maxHoehe / bildInfo.height
+                        );
 
-                    const faktor = Math.min(
-                        (seitenBreite - rand * 2) / bildInfo.width,
-                        110 / bildInfo.height
-                    );
+                        const bildBreite =
+                            bildInfo.width * faktor;
 
-                    const bildBreite =
-                        bildInfo.width * faktor;
+                        const bildHoehe =
+                            bildInfo.height * faktor;
 
-                    const bildHoehe =
-                        bildInfo.height * faktor;
+                        platzPruefen(bildHoehe + 15);
 
-                    platzPruefen(bildHoehe + 15);
+                        pdf.addImage(
+                            dataUrl,
+                            undefined,
+                            rand,
+                            y,
+                            bildBreite,
+                            bildHoehe
+                        );
 
-                    pdf.addImage(
-                        dataUrl,
-                        undefined,
-                        rand,
-                        y,
-                        bildBreite,
-                        bildHoehe
-                    );
+                        y += bildHoehe + 10;
 
-                    y += bildHoehe + 10;
+                    } catch (fotoFehler) {
 
-                } catch (fotoFehler) {
-                    textSchreiben(
-                        "Ein Foto konnte nicht eingefügt werden: " +
-                        foto.dateiname
-                    );
+                        textSchreiben(
+                            "Ein Foto konnte nicht eingefügt werden: " +
+                            foto.dateiname
+                        );
+
+                    }
                 }
             }
         }
@@ -1097,6 +1102,7 @@ async function pdfBerichtErstellen(studioId) {
             pdf.internal.getNumberOfPages();
 
         for (let i = 1; i <= seitenAnzahl; i++) {
+
             pdf.setPage(i);
 
             pdf.setFontSize(9);
@@ -1117,31 +1123,30 @@ async function pdfBerichtErstellen(studioId) {
                 "_"
             );
 
+        const zusatz = mitFotos
+            ? "-Aktuelle-Kontrolle-mit-Fotos"
+            : "-Alle-Kontrollen";
+
         const dateiname =
-            "Studio-Bericht-" + sichererName + ".pdf";
+            "Studio-Bericht-" + sichererName + zusatz + ".pdf";
 
-        const pdfBlob = pdf.output("blob");
+        // PDF speichern
+        pdf.save(dateiname);
 
-        const pdfDatei = new File(
-            [pdfBlob],
-            dateiname,
-            { type: "application/pdf" }
+        // E-Mail-Programm mit Studionamen als Betreff öffnen
+        const betreff = encodeURIComponent(
+            studio.etablissement
         );
 
-        if (
-            navigator.canShare &&
-            navigator.canShare({ files: [pdfDatei] })
-        ) {
-            await navigator.share({
-                files: [pdfDatei],
-                title: "Studio-Kontrollbericht"
-            });
+        const mailto =
+            "mailto:?subject=" + betreff;
 
-        } else {
-            pdf.save(dateiname);
-        }
+        setTimeout(() => {
+            window.location.href = mailto;
+        }, 1000);
 
     } catch (fehler) {
+
         console.error(fehler);
 
         alert(
@@ -1149,6 +1154,7 @@ async function pdfBerichtErstellen(studioId) {
         );
     }
 }
+
 
 
 // ==========================================
