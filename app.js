@@ -305,7 +305,7 @@ function startseite() {
 
     app.innerHTML = `
         <section>
-            <h2>Studio-Kontrolle 12</h2>
+            <h2>Studio-Kontrolle 13</h2>
 
             <p>
                 Mitarbeiter:
@@ -1332,6 +1332,7 @@ async function pdfBerichtErstellen(studioId, mitFotos = false) {
 // TEIL 4: EXCEL-IMPORT
 // ==========================================
 
+
 function excelImportieren() {
 
     const dateiInput = document.getElementById("excelDatei");
@@ -1341,10 +1342,8 @@ function excelImportieren() {
         return;
     }
 
-    // Alten Dateinamen zurücksetzen
     dateiInput.value = "";
 
-    // Dateiauswahl verarbeiten
     dateiInput.onchange = async function() {
 
         const datei = dateiInput.files[0];
@@ -1354,8 +1353,6 @@ function excelImportieren() {
             return;
         }
 
-        // Bestätigung SOFORT anzeigen
-        // Noch bevor auf die Datenbank gewartet wird
         const bestaetigt = confirm(
             "Beim Import einer neuen Excel-Datei wird die bisherige " +
             "Kontrollhistorie ersetzt.\n\n" +
@@ -1368,10 +1365,8 @@ function excelImportieren() {
 
         try {
 
-            // Datenbank bereitstellen
             await fotoDatenbankBereit;
 
-            // Excel-Datei einlesen
             const arrayBuffer = await datei.arrayBuffer();
 
             const workbook = XLSX.read(arrayBuffer, {
@@ -1380,29 +1375,40 @@ function excelImportieren() {
 
             const neueStudios = [];
 
-            // Alle Tabellenblätter durchgehen
-            workbook.SheetNames.forEach(tabellenName => {
+            // Ausschliesslich diese beiden Tabellenblätter importieren
+            const erlaubteTabellen = [
+                "Emmenbrücke",
+                "Rothenburg"
+            ];
 
-                if (tabellenName === "_KontrollIDs") {
+            erlaubteTabellen.forEach(tabellenName => {
+
+                const arbeitsblatt =
+                    workbook.Sheets[tabellenName];
+
+                // Tabellenblatt fehlt: überspringen
+                if (!arbeitsblatt) {
+                    console.warn(
+                        "Tabellenblatt fehlt:",
+                        tabellenName
+                    );
                     return;
                 }
-
-                const arbeitsblatt = workbook.Sheets[tabellenName];
 
                 const zeilen = XLSX.utils.sheet_to_json(
                     arbeitsblatt,
                     {
                         header: 1,
-                        defval: ""
+                        defval: "",
+                        raw: false
                     }
                 );
 
-                zeilen.forEach((zeile, index) => {
+                // Zeile 3 enthält die Überschriften.
+                // Studiendaten beginnen ab Zeile 4.
+                for (let index = 3; index < zeilen.length; index++) {
 
-                    // Überschriften überspringen
-                    if (index === 0) {
-                        return;
-                    }
+                    const zeile = zeilen[index];
 
                     // Leere Zeilen überspringen
                     if (
@@ -1411,7 +1417,7 @@ function excelImportieren() {
                             String(wert).trim() === ""
                         )
                     ) {
-                        return;
+                        continue;
                     }
 
                     neueStudios.push({
@@ -1423,24 +1429,26 @@ function excelImportieren() {
                             "-" +
                             index,
 
-                        ort: String(zeile[0] || ""),
-                        adresse: String(zeile[1] || ""),
-                        etablissement: String(zeile[2] || ""),
-                        gebaeude: String(zeile[3] || ""),
-                        kontrollen: String(zeile[4] || ""),
-                        kontakt: String(zeile[5] || ""),
-                        bemerkung: String(zeile[6] || "")
+                        ort: String(zeile[0] || "").trim(),
+                        adresse: String(zeile[1] || "").trim(),
+                        etablissement: String(zeile[2] || "").trim(),
+                        gebaeude: String(zeile[3] || "").trim(),
+                        kontrollen: String(zeile[4] || "").trim(),
+                        kontakt: String(zeile[5] || "").trim(),
+                        bemerkung: String(zeile[6] || "").trim()
 
                     });
 
-                });
+                }
 
             });
 
-            // Prüfen, ob Studios gefunden wurden
+            // Prüfen, ob die gewünschten Tabellenblätter
+            // Studios enthalten
             if (neueStudios.length === 0) {
                 alert(
-                    "In der Excel-Datei wurden keine Studios gefunden."
+                    "In den Tabellenblättern Emmenbrücke und " +
+                    "Rothenburg wurden keine Studios gefunden."
                 );
                 return;
             }
@@ -1496,12 +1504,13 @@ function excelImportieren() {
 
             // Excel-Daten bereitstellen
             excelArbeitsmappe = workbook;
-            excelTabellenName = workbook.SheetNames[0];
+            excelTabellenName = "Emmenbrücke";
             excelDateiDaten = arrayBuffer;
 
             alert(
                 neueStudios.length +
-                " Studios wurden erfolgreich importiert."
+                " Studios aus Emmenbrücke und Rothenburg " +
+                "wurden erfolgreich importiert."
             );
 
             startseite();
@@ -1522,10 +1531,10 @@ function excelImportieren() {
 
     };
 
-    // Dateiauswahl öffnen
     dateiInput.click();
 
 }
+
 
 // ==========================================
 // TEIL 5: EXCEL-EXPORT
