@@ -305,7 +305,7 @@ function startseite() {
 
     app.innerHTML = `
         <section>
-            <h2>Studio-Kontrolle 22</h2>
+            <h2>Studio-Kontrolle 23</h2>
 
             <p>
                 Mitarbeiter:
@@ -1775,6 +1775,14 @@ function exportBestaetigen(exportierteKontrollen) {
 // ==========================================
 // KONTROLLEN EXPORTIEREN
 // ==========================================
+
+// Kontrollen nach Datum und Uhrzeit sortieren (älteste zuerst)
+exportierteKontrollen.sort((a, b) => {
+    const zeitA = String(a.kontrolle.zeitpunkt || "");
+    const zeitB = String(b.kontrolle.zeitpunkt || "");
+
+    return zeitA.localeCompare(zeitB);
+});
 
 async function kontrollenExportieren() {
 
