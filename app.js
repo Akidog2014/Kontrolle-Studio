@@ -305,7 +305,7 @@ function startseite() {
 
     app.innerHTML = `
         <section>
-            <h2>Studio-Kontrolle 24</h2>
+            <h2>Studio-Kontrolle 25</h2>
 
             <p>
                 Mitarbeiter:
@@ -2291,125 +2291,138 @@ async function kontrollenZusammenfuehrenMitDateien(dateien) {
             return String(wert);
         }
 
-// Exportzeilen in der ursprünglichen Reihenfolge verarbeiten
-// Die ältesten Kontrollen kommen zuerst.
+// Exportzeilen sammeln und in umgekehrter Reihenfolge verarbeiten
+// So werden die neuesten Kontrollen in Spalte E zuoberst eingefügt.
+
+const exportZeilen = [];
+
 exportSheet.eachRow((exportRow, rowNumber) => {
 
     if (rowNumber === 1) return;
 
-            if (rowNumber === 1) return;
+    exportZeilen.push({
+        exportRow: exportRow,
+        rowNumber: rowNumber
+    });
 
-            const exportStudioId =
-                zellenText(exportRow.getCell(1).value).trim();
+});
 
-            const ort =
-                zellenText(exportRow.getCell(2).value).trim();
+// Reihenfolge umkehren
+exportZeilen.reverse();
 
-            const adresse =
-                zellenText(exportRow.getCell(3).value).trim();
+exportZeilen.forEach(({ exportRow, rowNumber }) => {
 
-            const etablissement =
-                zellenText(exportRow.getCell(4).value).trim();
+    const exportStudioId =
+        zellenText(exportRow.getCell(1).value).trim();
 
-            const kontrolle =
-                zellenText(exportRow.getCell(7).value).trim();
+    const ort =
+        zellenText(exportRow.getCell(2).value).trim();
 
-            if (!kontrolle) return;
+    const adresse =
+        zellenText(exportRow.getCell(3).value).trim();
 
-            const idZeile = exportIDs.getRow(rowNumber);
+    const etablissement =
+        zellenText(exportRow.getCell(4).value).trim();
 
-            const kontrollID =
-                zellenText(idZeile.getCell(1).value).trim();
+    const kontrolle =
+        zellenText(exportRow.getCell(7).value).trim();
 
-            const idStudioId =
-                zellenText(idZeile.getCell(2).value).trim();
+    if (!kontrolle) return;
+
+    const idZeile = exportIDs.getRow(rowNumber);
+
+    const kontrollID =
+        zellenText(idZeile.getCell(1).value).trim();
+
+    const idStudioId =
+        zellenText(idZeile.getCell(2).value).trim();
+
+    if (
+        !kontrollID ||
+        !exportStudioId ||
+        idStudioId !== exportStudioId
+    ) {
+        fehlerhafteExportzeilen++;
+        return;
+    }
+
+    // Doppelte Kontrollen verhindern
+    if (vorhandeneIDs.has(kontrollID)) {
+        bereitsVorhanden++;
+        return;
+    }
+
+    // Passendes Studio in der Masterdatei suchen
+    const treffer = [];
+
+    ["Emmenbrücke", "Rothenburg"].forEach(tabellenName => {
+
+        const sheet = master.getWorksheet(tabellenName);
+
+        if (!sheet) return;
+
+        sheet.eachRow((row, nummer) => {
+
+            if (nummer < 4) return;
+
+            const masterOrt =
+                zellenText(row.getCell(1).value).trim();
+
+            const masterAdresse =
+                zellenText(row.getCell(2).value).trim();
+
+            const masterEtablissement =
+                zellenText(row.getCell(3).value).trim();
 
             if (
-                !kontrollID ||
-                !exportStudioId ||
-                idStudioId !== exportStudioId
+                masterOrt === ort &&
+                masterAdresse === adresse &&
+                masterEtablissement === etablissement
             ) {
-                fehlerhafteExportzeilen++;
-                return;
+                treffer.push(row);
             }
-
-            // Doppelte Kontrollen verhindern
-            if (vorhandeneIDs.has(kontrollID)) {
-                bereitsVorhanden++;
-                return;
-            }
-
-            // Passendes Studio in der Masterdatei suchen
-            const treffer = [];
-
-            ["Emmenbrücke", "Rothenburg"].forEach(tabellenName => {
-
-                const sheet = master.getWorksheet(tabellenName);
-
-                if (!sheet) return;
-
-                sheet.eachRow((row, nummer) => {
-
-                    if (nummer < 4) return;
-
-                    const masterOrt =
-                        zellenText(row.getCell(1).value).trim();
-
-                    const masterAdresse =
-                        zellenText(row.getCell(2).value).trim();
-
-                    const masterEtablissement =
-                        zellenText(row.getCell(3).value).trim();
-
-                    if (
-                        masterOrt === ort &&
-                        masterAdresse === adresse &&
-                        masterEtablissement === etablissement
-                    ) {
-                        treffer.push(row);
-                    }
-
-                });
-
-            });
-
-            if (treffer.length === 0) {
-                nichtGefunden++;
-                return;
-            }
-
-            if (treffer.length > 1) {
-                mehrdeutig++;
-                return;
-            }
-
-            // NEUE KONTROLLE IN SPALTE E ZUOBERST EINFÜGEN
-            const zielZelle = treffer[0].getCell(5);
-
-            const bisherigerText =
-                zellenText(zielZelle.value).trim();
-
-            zielZelle.value = bisherigerText
-                ? kontrolle + "\n\n" + bisherigerText
-                : kontrolle;
-
-            // Zeilenumbrüche in Excel sichtbar machen
-            zielZelle.alignment = {
-                ...zielZelle.alignment,
-                wrapText: true,
-                vertical: "top"
-            };
-
-            // Import-ID speichern
-            masterIDs.addRow([
-                kontrollID,
-                exportStudioId
-            ]);
-
-            vorhandeneIDs.add(kontrollID);
-            uebernommen++;
 
         });
+
+    });
+
+    if (treffer.length === 0) {
+        nichtGefunden++;
+        return;
+    }
+
+    if (treffer.length > 1) {
+        mehrdeutig++;
+        return;
+    }
+
+    // Neue Kontrolle zuoberst in Spalte E einfügen
+    const zielZelle = treffer[0].getCell(5);
+
+    const bisherigerText =
+        zellenText(zielZelle.value).trim();
+
+    zielZelle.value = bisherigerText
+        ? kontrolle + "\n\n" + bisherigerText
+        : kontrolle;
+
+    // Zeilenumbrüche in Excel sichtbar machen
+    zielZelle.alignment = {
+        ...zielZelle.alignment,
+        wrapText: true,
+        vertical: "top"
+    };
+
+    // Import-ID speichern
+    masterIDs.addRow([
+        kontrollID,
+        exportStudioId
+    ]);
+
+    vorhandeneIDs.add(kontrollID);
+    uebernommen++;
+
+});
 
         if (uebernommen === 0) {
 
