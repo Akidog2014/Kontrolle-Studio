@@ -305,7 +305,7 @@ function startseite() {
 
     app.innerHTML = `
         <section>
-            <h2>Studio-Kontrolle 20</h2>
+            <h2>Studio-Kontrolle 21</h2>
 
             <p>
                 Mitarbeiter:
@@ -2282,8 +2282,20 @@ async function kontrollenZusammenfuehrenMitDateien(dateien) {
             return String(wert);
         }
 
-        // Jede exportierte Kontrolle prüfen
-        exportSheet.eachRow((exportRow, rowNumber) => {
+        // Exportzeilen sammeln und in umgekehrter Reihenfolge verarbeiten
+const exportZeilen = [];
+
+exportSheet.eachRow((exportRow, rowNumber) => {
+    if (rowNumber === 1) return;
+
+    exportZeilen.push({
+        exportRow,
+        rowNumber
+    });
+});
+
+// Ältere Kontrollen zuerst verarbeiten
+exportZeilen.reverse().forEach(({ exportRow, rowNumber }) => {
 
             if (rowNumber === 1) return;
 
