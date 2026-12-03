@@ -1332,6 +1332,91 @@ async function pdfBerichtErstellen(studioId, mitFotos = false) {
 // TEIL 4: EXCEL-IMPORT
 // ==========================================
 
+// Stabile Studio-ID aus den Stammdaten erstellen
+function stabileStudioId(tabellenName, studioDaten, vorkommen) {
+
+    function normalisieren(wert) {
+        return String(wert || "")
+            .normalize("NFC")
+            .trim()
+            .toLowerCase()
+            .replace(/\s+/g, " ");
+    }
+
+    const schluessel = [
+        tabellenName,
+        studioDaten.ort,
+        studioDaten.adresse,
+        studioDaten.etablissement,
+        studioDaten.gebaeude,
+        vorkommen
+    ].map(normalisieren).join("|");
+
+    // Stabiler Hash
+    let hash = 2166136261;
+
+    for (let i = 0; i < schluessel.length; i++) {
+        hash ^= schluessel.charCodeAt(i);
+        hash = Math.imul(hash, 16777619);
+    }
+
+    return "studio-" + (hash >>> 0).toString(16);
+}
+
+function studioIdsFuerImport(
+    tabellenName,
+    studioDaten,
+    zeilenIndex,
+    bisherigeEintraege,
+    verwendeteIds,
+    vorkommen
+) {
+    function normalisieren(wert) {
+        return String(wert || "")
+            .normalize("NFC")
+            .trim()
+            .toLowerCase()
+            .replace(/\s+/g, " ");
+    }
+
+    const signatur = [
+        studioDaten.ort,
+        studioDaten.adresse,
+        studioDaten.etablissement,
+        studioDaten.gebaeude
+    ].map(normalisieren).join("|");
+
+    // 1. Versuch: Studio anhand der Stammdaten wiederfinden
+    let eintrag = bisherigeEintraege.find(e =>
+        e.signatur === signatur &&
+        !verwendeteIds.has(e.id)
+    );
+
+    // 2. Versuch: Bisherige Zeilenposition verwenden
+    if (!eintrag) {
+        eintrag = bisherigeEintraege.find(e =>
+            e.zeile === zeilenIndex &&
+            !verwendeteIds.has(e.id)
+        );
+    }
+
+    // 3. Versuch: Neue stabile ID erstellen
+    const id = eintrag
+        ? eintrag.id
+        : stabileStudioId(
+            tabellenName,
+            studioDaten,
+            vorkommen
+        );
+
+    verwendeteIds.add(id);
+
+    return {
+        id: id,
+        signatur: signatur,
+        zeile: zeilenIndex
+    };
+}
 
 function excelImportieren() {
 
@@ -1375,7 +1460,12 @@ function excelImportieren() {
 
             const neueStudios = [];
 
-            // Ausschliesslich diese beiden Tabellenblätter importieren
+            const alteStudioIds = JSON.parse(
+                localStorage.getItem("studioIdZuordnung") || "{}"
+            );
+
+            const neueStudioIds = {};
+
             const erlaubteTabellen = [
                 "Emmenbrücke",
                 "Rothenburg"
@@ -1386,13 +1476,12 @@ function excelImportieren() {
                 const arbeitsblatt =
                     workbook.Sheets[tabellenName];
 
-                // Tabellenblatt fehlt: überspringen
                 if (!arbeitsblatt) {
-                    console.warn(
-                        "Tabellenblatt fehlt:",
-                        tabellenName
+                    throw new Error(
+                        "Das Tabellenblatt " +
+                        tabellenName +
+                        " fehlt in der Excel-Datei."
                     );
-                    return;
                 }
 
                 const zeilen = XLSX.utils.sheet_to_json(
@@ -1404,13 +1493,24 @@ function excelImportieren() {
                     }
                 );
 
-                // Zeile 3 enthält die Überschriften.
-                // Studiendaten beginnen ab Zeile 4.
-                for (let index = 3; index < zeilen.length; index++) {
+                const bisherigeEintraege =
+                    alteStudioIds[tabellenName] || [];
+
+                const neueEintraege = [];
+
+                const verwendeteIds = new Set();
+
+                const vorkommenZaehler = {};
+
+                // Studiendaten beginnen ab Zeile 4
+                for (
+                    let index = 3;
+                    index < zeilen.length;
+                    index++
+                ) {
 
                     const zeile = zeilen[index];
 
-                    // Leere Zeilen überspringen
                     if (
                         !zeile ||
                         zeile.every(wert =>
@@ -1420,14 +1520,7 @@ function excelImportieren() {
                         continue;
                     }
 
-                    neueStudios.push({
-
-                        id: "excel-" +
-                            Date.now() +
-                            "-" +
-                            tabellenName +
-                            "-" +
-                            index,
+                    const studioDaten = {
 
                         ort: String(zeile[0] || "").trim(),
                         adresse: String(zeile[1] || "").trim(),
@@ -1437,19 +1530,50 @@ function excelImportieren() {
                         kontakt: String(zeile[5] || "").trim(),
                         bemerkung: String(zeile[6] || "").trim()
 
-                    });
+                    };
 
-                }
+                    const schluessel = [
+                        studioDaten.ort,
+                        studioDaten.adresse,
+                        studioDaten.etablissement,
+                        studioDaten.gebaeude
+                    ].join("|");
 
-            });
+                    vorkommenZaehler[schluessel] =
+                        (vorkommenZaehler[schluessel] || 0) + 1;
 
-            // Prüfen, ob die gewünschten Tabellenblätter
-            // Studios enthalten
+                    const zuordnung = studioIdsFuerImport(
+                        tabellenName,
+                        studioDaten,
+                        index,
+                        bisherigeEintraege,
+                        verwendeteIds,
+                        vorkommenZaehler[schluessel]
+                    );
+
+                    studioDaten.id = zuordnung.id;
+
+                    studioDaten.tabellenblatt = tabellenName;
+
+                    neueEintraege.push(zuordnung);
+
+                    // Studio in die neue Gesamtliste aufnehmen
+                    neueStudios.push(studioDaten);
+
+                } // Ende der for-Schleife
+
+                // ID-Zuordnungen dieses Tabellenblatts speichern
+                neueStudioIds[tabellenName] = neueEintraege;
+
+            }); // Ende der erlaubteTabellen-Schleife
+
             if (neueStudios.length === 0) {
+
                 alert(
                     "In den Tabellenblättern Emmenbrücke und " +
                     "Rothenburg wurden keine Studios gefunden."
                 );
+
                 return;
             }
 
@@ -1490,6 +1614,11 @@ function excelImportieren() {
             studios = neueStudios;
 
             localStorage.setItem(
+                "studioIdZuordnung",
+                JSON.stringify(neueStudioIds)
+            );
+
+            localStorage.setItem(
                 "studioStammdaten",
                 JSON.stringify(studios)
             );
@@ -1510,7 +1639,8 @@ function excelImportieren() {
             alert(
                 neueStudios.length +
                 " Studios aus Emmenbrücke und Rothenburg " +
-                "wurden erfolgreich importiert."
+                "wurden erfolgreich importiert.\n\n" +
+                "Die Studio-IDs wurden zugeordnet."
             );
 
             startseite();
@@ -1534,7 +1664,6 @@ function excelImportieren() {
     dateiInput.click();
 
 }
-
 
 // ==========================================
 // TEIL 5: EXCEL-EXPORT
@@ -1586,7 +1715,8 @@ function kontrolltextErstellen(k) {
 
 
 
-// Kontrollen exportieren
+
+// Kontrollen als ZIP-Datei exportieren
 async function kontrollenExportieren() {
 
     const auswahl = [];
@@ -1623,6 +1753,7 @@ async function kontrollenExportieren() {
     const bestaetigt = confirm(
         auswahl.length +
         " neue Kontrollen werden exportiert.\n\n" +
+        "Die zugehörigen Fotos werden ebenfalls eingepackt.\n\n" +
         "Möchtest du fortfahren?"
     );
 
@@ -1635,8 +1766,19 @@ async function kontrollenExportieren() {
         return;
     }
 
+    if (typeof JSZip === "undefined") {
+        alert("Die JSZip-Bibliothek wurde nicht geladen.");
+        return;
+    }
+
     try {
 
+        await fotoDatenbankBereit;
+
+        // ZIP-Datei vorbereiten
+        const zip = new JSZip();
+
+        // Excel-Arbeitsmappe erstellen
         const workbook = new ExcelJS.Workbook();
 
         const worksheet = workbook.addWorksheet("Kontroll-Export");
@@ -1664,6 +1806,17 @@ async function kontrollenExportieren() {
             { header: "Studio-ID", key: "studioId", width: 30 }
         ];
 
+        // Manifest-Daten vorbereiten
+        const manifest = {
+            version: 1,
+            exportDatum: new Date().toISOString(),
+            kontrollen: [],
+            fotos: []
+        };
+
+        const kontrollIds = new Set();
+
+        // Kontrollen in Excel übernehmen
         for (const eintrag of auswahl) {
 
             const studio = eintrag.studio;
@@ -1683,6 +1836,15 @@ async function kontrollenExportieren() {
                 id: k.id,
                 studioId: studio.id
             });
+
+            kontrollIds.add(String(k.id));
+
+            manifest.kontrollen.push({
+                kontrollId: k.id,
+                studioId: studio.id,
+                datum: k.datum || "",
+                uhrzeit: k.uhrzeit || ""
+            });
         }
 
         worksheet.eachRow((row, rowNumber) => {
@@ -1695,67 +1857,134 @@ async function kontrollenExportieren() {
             }
         });
 
-        const buffer = await workbook.xlsx.writeBuffer();
+        // Excel-Datei in ZIP einfügen
+        const excelBuffer = await workbook.xlsx.writeBuffer();
 
-        const dateiname =
-            "Studio-Export-" +
-            new Date().toISOString().slice(0, 10) +
-            ".xlsx";
-
-        const exportDatei = new File(
-            [buffer],
-            dateiname,
-            {
-                type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-            }
+        zip.file(
+            "Kontroll-Export.xlsx",
+            excelBuffer
         );
 
-        // Fotos der exportierten Kontrollen sammeln
-        const fotoDateien = [];
+        // Fotos sammeln
+        let fotoNummer = 0;
+
+        const bearbeiteteStudios = new Set();
 
         for (const eintrag of auswahl) {
 
-            const fotos = await studioFotosLaden(
-                eintrag.studioId
-            );
+            const studioId = eintrag.studioId;
 
-            const kontrollFotos = fotos.filter(
-                foto => foto.kontrolleId === eintrag.kontrolle.id
-            );
+            // Jedes Studio nur einmal laden
+            if (bearbeiteteStudios.has(String(studioId))) {
+                continue;
+            }
 
-            for (const foto of kontrollFotos) {
+            bearbeiteteStudios.add(String(studioId));
 
-                const datei = new File(
-                    [foto.bild],
-                    foto.dateiname || "Kontrollfoto.jpg",
-                    {
-                        type: foto.bild.type || "image/jpeg"
-                    }
+            const fotos = await studioFotosLaden(studioId);
+
+            for (const foto of fotos) {
+
+                // Nur Kontrollfotos der neuen Kontrollen
+                // und allgemeine Studiofotos übernehmen
+                const istStudiofoto = foto.kontrolleId == null;
+
+                const istKontrollfoto =
+                    foto.kontrolleId != null &&
+                    kontrollIds.has(String(foto.kontrolleId));
+
+                if (!istStudiofoto && !istKontrollfoto) {
+                    continue;
+                }
+
+                if (!foto.bild) {
+                    continue;
+                }
+
+                fotoNummer++;
+
+                // Dateinamen bereinigen
+                let endung = "jpg";
+
+                const originalName = String(
+                    foto.dateiname || ""
                 );
 
-                fotoDateien.push(datei);
+                const treffer = originalName.match(/\.([a-z0-9]+)$/i);
+
+                if (treffer) {
+                    endung = treffer[1].toLowerCase();
+                } else if (foto.typ && foto.typ.includes("png")) {
+                    endung = "png";
+                } else if (foto.typ && foto.typ.includes("webp")) {
+                    endung = "webp";
+                }
+
+                const fotoPfad =
+                    "fotos/foto_" +
+                    String(fotoNummer).padStart(4, "0") +
+                    "." +
+                    endung;
+
+                // Foto in ZIP speichern
+                zip.file(
+                    fotoPfad,
+                    foto.bild
+                );
+
+                // Foto-Zuordnung im Manifest speichern
+                manifest.fotos.push({
+                    datei: fotoPfad,
+                    studioId: studioId,
+                    kontrolleId: foto.kontrolleId || null,
+                    originalDateiname: originalName,
+                    typ: foto.typ || ""
+                });
             }
         }
 
-        const alleDateien = [
-            exportDatei,
-            ...fotoDateien
-        ];
+        // Manifest in ZIP speichern
+        zip.file(
+            "manifest.json",
+            JSON.stringify(manifest, null, 2)
+        );
 
+        // ZIP-Datei erstellen
+        const zipBlob = await zip.generateAsync({
+            type: "blob",
+            compression: "DEFLATE",
+            compressionOptions: {
+                level: 6
+            }
+        });
+
+        const datum = new Date().toISOString().slice(0, 10);
+
+        const dateiname =
+            "Studio-Export-" + datum + ".zip";
+
+        const zipDatei = new File(
+            [zipBlob],
+            dateiname,
+            {
+                type: "application/zip"
+            }
+        );
+
+        // ZIP-Datei teilen oder herunterladen
         if (
             navigator.canShare &&
-            navigator.canShare({ files: alleDateien })
+            navigator.canShare({ files: [zipDatei] })
         ) {
 
             await navigator.share({
-                files: alleDateien,
+                files: [zipDatei],
                 title: "Studio-Kontroll-Export"
             });
 
         } else {
 
-            // Excel-Datei herunterladen
-            const url = URL.createObjectURL(exportDatei);
+            const url = URL.createObjectURL(zipBlob);
 
             const link = document.createElement("a");
 
@@ -1766,27 +1995,13 @@ async function kontrollenExportieren() {
             link.click();
             link.remove();
 
-            URL.revokeObjectURL(url);
-
-            // Fotos einzeln herunterladen
-            for (const foto of fotoDateien) {
-
-                const fotoUrl = URL.createObjectURL(foto);
-
-                const fotoLink = document.createElement("a");
-
-                fotoLink.href = fotoUrl;
-                fotoLink.download = foto.name;
-
-                document.body.appendChild(fotoLink);
-                fotoLink.click();
-                fotoLink.remove();
-
-                URL.revokeObjectURL(fotoUrl);
-            }
+            setTimeout(() => {
+                URL.revokeObjectURL(url);
+            }, 1000);
         }
 
-        // Erst nach Bestätigung als exportiert markieren
+        // Erst nach erfolgreichem Teilen oder Download
+        // die Kontrollen als exportiert markieren
         exportBestaetigen(
             auswahl.map(eintrag => ({
                 studioId: eintrag.studioId,
@@ -1794,16 +2009,26 @@ async function kontrollenExportieren() {
             }))
         );
 
+        alert(
+            "Der ZIP-Export wurde erstellt.\n\n" +
+            "Kontrollen: " + auswahl.length + "\n" +
+            "Fotos: " + fotoNummer + "\n\n" +
+            "Die Exportdatei heisst:\n" + dateiname
+        );
+
     } catch (fehler) {
 
-        console.error(fehler);
+        console.error(
+            "Fehler beim ZIP-Export:",
+            fehler
+        );
 
         alert(
-            "Der Export konnte nicht abgeschlossen werden."
+            "Der ZIP-Export konnte nicht abgeschlossen werden.\n\n" +
+            fehler.message
         );
     }
 }
-
 
 // Exportierte Kontrollen markieren
 function exportBestaetigen(exportierteKontrollen) {
