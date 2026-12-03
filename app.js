@@ -305,7 +305,7 @@ function startseite() {
 
     app.innerHTML = `
         <section>
-            <h2>Studio-Kontrolle 16</h2>
+            <h2>Studio-Kontrolle 17</h2>
 
             <p>
                 Mitarbeiter:
@@ -1670,365 +1670,71 @@ function excelImportieren() {
 // ==========================================
 
 
+
 function kontrolltextErstellen(k) {
-  const datum = new Date(k.zeitpunkt);
+    const datum = new Date(k.zeitpunkt);
 
-  const datumText = datum.toLocaleDateString("de-CH");
-  const zeitText = datum.toLocaleTimeString("de-CH", {
-    hour: "2-digit",
-    minute: "2-digit"
-  });
-
-  const teile = [
-    datumText,
-    `${zeitText} Uhr`,
-    k.mitarbeiter
-  ];
-
-  const personen = Number(k.personen || 0);
-  if (personen > 0) {
-    teile.push(`Kontrollierte Personen: ${personen}`);
-  }
-
-  const feststellungen = [
-    ["Meldeverstoss", k.meldeverstoss],
-    ["Festnahme", k.festnahme],
-    ["RIPOL-Ausschreibung", k.ripol],
-    ["Bericht allgemein", k.bericht],
-    ["Aufenthaltsnachforschung", k.aufenthaltsnachforschung]
-  ];
-
-  feststellungen.forEach(([name, wert]) => {
-    const anzahl = Number(wert || 0);
-    if (anzahl > 0) {
-      teile.push(`${name}: ${anzahl}`);
-    }
-  });
-
-  const bemerkungen = (k.bemerkungen || "").trim();
-  if (bemerkungen) {
-    teile.push(`Weitere Bemerkungen: ${bemerkungen}`);
-  }
-
-  return teile.filter(Boolean).join(", ");
-}
-
-
-
-
-// Kontrollen als ZIP-Datei exportieren
-async function kontrollenExportieren() {
-
-    const auswahl = [];
-
-    Object.keys(kontrollHistorie).forEach(studioId => {
-
-        const studio = studios.find(
-            s => String(s.id) === String(studioId)
-        );
-
-        if (!studio) {
-            return;
-        }
-
-        const kontrollen = kontrollHistorie[studioId] || [];
-
-        kontrollen.forEach(k => {
-
-            if (!k.exportiert) {
-                auswahl.push({
-                    studioId,
-                    studio,
-                    kontrolle: k
-                });
-            }
-        });
+    const datumText = datum.toLocaleDateString("de-CH");
+    const zeitText = datum.toLocaleTimeString("de-CH", {
+        hour: "2-digit",
+        minute: "2-digit"
     });
 
-    if (auswahl.length === 0) {
-        alert("Es gibt keine neuen Kontrollen zum Exportieren.");
-        return;
+    const teile = [
+        datumText,
+        `${zeitText} Uhr`,
+        k.mitarbeiter
+    ];
+
+    // Kontrollierte Personen
+    const personen = Number(k.personen || 0);
+
+    if (personen > 0) {
+        teile.push(`Kontrollierte Personen: ${personen}`);
     }
 
-    const bestaetigt = confirm(
-        auswahl.length +
-        " neue Kontrollen werden exportiert.\n\n" +
-        "Die zugehörigen Fotos werden ebenfalls eingepackt.\n\n" +
-        "Möchtest du fortfahren?"
-    );
+    // Die fünf Feststellungen aus dem gespeicherten Text auslesen
+    const feststellungsNamen = [
+        "Meldeverstoss",
+        "Festnahme",
+        "RIPOL-Ausschreibung",
+        "Bericht allgemein",
+        "Aufenthaltsnachforschung"
+    ];
 
-    if (!bestaetigt) {
-        return;
-    }
+    const gespeicherteFeststellungen = String(
+        k.feststellungen || ""
+    ).split("|");
 
-    if (typeof ExcelJS === "undefined") {
-        alert("Die ExcelJS-Bibliothek wurde nicht geladen.");
-        return;
-    }
+    gespeicherteFeststellungen.forEach(eintrag => {
+        const trenner = eintrag.indexOf(":");
 
-    if (typeof JSZip === "undefined") {
-        alert("Die JSZip-Bibliothek wurde nicht geladen.");
-        return;
-    }
+        if (trenner === -1) return;
 
-    try {
+        const name = eintrag.slice(0, trenner).trim();
+        const wert = eintrag.slice(trenner + 1).trim();
 
-        await fotoDatenbankBereit;
+        // Nur die gewünschten Feststellungen berücksichtigen
+        if (!feststellungsNamen.includes(name)) return;
 
-        // ZIP-Datei vorbereiten
-        const zip = new JSZip();
+        const anzahl = Number(wert.replace(",", "."));
 
-        // Excel-Arbeitsmappe erstellen
-        const workbook = new ExcelJS.Workbook();
-
-        const worksheet = workbook.addWorksheet("Kontroll-Export");
-
-        worksheet.columns = [
-            { header: "Studio-ID", key: "studioId", width: 22 },
-            { header: "Ort", key: "ort", width: 20 },
-            { header: "Adresse", key: "adresse", width: 28 },
-            { header: "Etablissement", key: "etablissement", width: 28 },
-            { header: "Gebäude", key: "gebaeude", width: 20 },
-            { header: "Kontakt", key: "kontakt", width: 25 },
-            { header: "Kontrolle", key: "kontrolle", width: 70 }
-        ];
-
-        worksheet.getRow(1).font = {
-            bold: true
-        };
-
-        const idsWorksheet = workbook.addWorksheet("_KontrollIDs");
-
-        idsWorksheet.state = "veryHidden";
-
-        idsWorksheet.columns = [
-            { header: "Kontroll-ID", key: "id", width: 40 },
-            { header: "Studio-ID", key: "studioId", width: 30 }
-        ];
-
-        // Manifest-Daten vorbereiten
-        const manifest = {
-            version: 1,
-            exportDatum: new Date().toISOString(),
-            kontrollen: [],
-            fotos: []
-        };
-
-        const kontrollIds = new Set();
-
-        // Kontrollen in Excel übernehmen
-        for (const eintrag of auswahl) {
-
-            const studio = eintrag.studio;
-            const k = eintrag.kontrolle;
-
-            worksheet.addRow({
-                studioId: studio.id,
-                ort: studio.ort || "",
-                adresse: studio.adresse || "",
-                etablissement: studio.etablissement || "",
-                gebaeude: studio.gebaeude || "",
-                kontakt: studio.kontakt || "",
-                kontrolle: kontrolltextErstellen(k)
-            });
-
-            idsWorksheet.addRow({
-                id: k.id,
-                studioId: studio.id
-            });
-
-            kontrollIds.add(String(k.id));
-
-            manifest.kontrollen.push({
-                kontrollId: k.id,
-                studioId: studio.id,
-                datum: k.datum || "",
-                uhrzeit: k.uhrzeit || ""
-            });
+        // Nur Werte ungleich 0 exportieren
+        if (Number.isFinite(anzahl) && anzahl !== 0) {
+            teile.push(`${name}: ${anzahl}`);
         }
+    });
 
-        worksheet.eachRow((row, rowNumber) => {
+    // Weitere Feststellungen / Bemerkungen
+    const bemerkungen = String(k.weitere || "").trim();
 
-            if (rowNumber > 1) {
-                row.alignment = {
-                    vertical: "top",
-                    wrapText: true
-                };
-            }
-        });
-
-        // Excel-Datei in ZIP einfügen
-        const excelBuffer = await workbook.xlsx.writeBuffer();
-
-        zip.file(
-            "Kontroll-Export.xlsx",
-            excelBuffer
-        );
-
-        // Fotos sammeln
-        let fotoNummer = 0;
-
-        const bearbeiteteStudios = new Set();
-
-        for (const eintrag of auswahl) {
-
-            const studioId = eintrag.studioId;
-
-            // Jedes Studio nur einmal laden
-            if (bearbeiteteStudios.has(String(studioId))) {
-                continue;
-            }
-
-            bearbeiteteStudios.add(String(studioId));
-
-            const fotos = await studioFotosLaden(studioId);
-
-            for (const foto of fotos) {
-
-                // Nur Kontrollfotos der neuen Kontrollen
-                // und allgemeine Studiofotos übernehmen
-                const istStudiofoto = foto.kontrolleId == null;
-
-                const istKontrollfoto =
-                    foto.kontrolleId != null &&
-                    kontrollIds.has(String(foto.kontrolleId));
-
-                if (!istStudiofoto && !istKontrollfoto) {
-                    continue;
-                }
-
-                if (!foto.bild) {
-                    continue;
-                }
-
-                fotoNummer++;
-
-                // Dateinamen bereinigen
-                let endung = "jpg";
-
-                const originalName = String(
-                    foto.dateiname || ""
-                );
-
-                const treffer = originalName.match(/\.([a-z0-9]+)$/i);
-
-                if (treffer) {
-                    endung = treffer[1].toLowerCase();
-                } else if (foto.typ && foto.typ.includes("png")) {
-                    endung = "png";
-                } else if (foto.typ && foto.typ.includes("webp")) {
-                    endung = "webp";
-                }
-
-                const fotoPfad =
-                    "fotos/foto_" +
-                    String(fotoNummer).padStart(4, "0") +
-                    "." +
-                    endung;
-
-                // Foto in ZIP speichern
-                zip.file(
-                    fotoPfad,
-                    foto.bild
-                );
-
-                // Foto-Zuordnung im Manifest speichern
-                manifest.fotos.push({
-                    datei: fotoPfad,
-                    studioId: studioId,
-                    kontrolleId: foto.kontrolleId || null,
-                    originalDateiname: originalName,
-                    typ: foto.typ || ""
-                });
-            }
-        }
-
-        // Manifest in ZIP speichern
-        zip.file(
-            "manifest.json",
-            JSON.stringify(manifest, null, 2)
-        );
-
-        // ZIP-Datei erstellen
-        const zipBlob = await zip.generateAsync({
-            type: "blob",
-            compression: "DEFLATE",
-            compressionOptions: {
-                level: 6
-            }
-        });
-
-        const datum = new Date().toISOString().slice(0, 10);
-
-        const dateiname =
-            "Studio-Export-" + datum + ".zip";
-
-        const zipDatei = new File(
-            [zipBlob],
-            dateiname,
-            {
-                type: "application/zip"
-            }
-        );
-
-        // ZIP-Datei teilen oder herunterladen
-        if (
-            navigator.canShare &&
-            navigator.canShare({ files: [zipDatei] })
-        ) {
-
-            await navigator.share({
-                files: [zipDatei],
-                title: "Studio-Kontroll-Export"
-            });
-
-        } else {
-
-            const url = URL.createObjectURL(zipBlob);
-
-            const link = document.createElement("a");
-
-            link.href = url;
-            link.download = dateiname;
-
-            document.body.appendChild(link);
-            link.click();
-            link.remove();
-
-            setTimeout(() => {
-                URL.revokeObjectURL(url);
-            }, 1000);
-        }
-
-        // Erst nach erfolgreichem Teilen oder Download
-        // die Kontrollen als exportiert markieren
-        exportBestaetigen(
-            auswahl.map(eintrag => ({
-                studioId: eintrag.studioId,
-                kontrolleId: eintrag.kontrolle.id
-            }))
-        );
-
-        alert(
-            "Der ZIP-Export wurde erstellt.\n\n" +
-            "Kontrollen: " + auswahl.length + "\n" +
-            "Fotos: " + fotoNummer + "\n\n" +
-            "Die Exportdatei heisst:\n" + dateiname
-        );
-
-    } catch (fehler) {
-
-        console.error(
-            "Fehler beim ZIP-Export:",
-            fehler
-        );
-
-        alert(
-            "Der ZIP-Export konnte nicht abgeschlossen werden.\n\n" +
-            fehler.message
-        );
+    if (bemerkungen) {
+        teile.push(`Weitere Feststellungen / Bemerkungen: ${bemerkungen}`);
     }
+
+    return teile.filter(Boolean).join(", ");
 }
+
 
 // Exportierte Kontrollen markieren
 function exportBestaetigen(exportierteKontrollen) {
