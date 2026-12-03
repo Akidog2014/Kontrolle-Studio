@@ -305,7 +305,7 @@ function startseite() {
 
     app.innerHTML = `
         <section>
-            <h2>Studio-Kontrolle 18</h2>
+            <h2>Studio-Kontrolle 19</h2>
 
             <p>
                 Mitarbeiter:
@@ -2321,12 +2321,12 @@ async function kontrollenZusammenfuehrenMitDateien(dateien) {
             }
 
             const zielZeile = treffer[0];
-            const bisherigerText =
-                zellenText(zielZeile.getCell(5).value).trim();
+const bisherigerText =
+    zellenText(zielZeile.getCell(5).value).trim();
 
-            zielZeile.getCell(5).value = bisherigerText
-                ? bisherigerText + "\n\n" + kontrolle
-                : kontrolle;
+zielZeile.getCell(5).value = bisherigerText
+    ? kontrolle + "\n\n" + bisherigerText
+    : kontrolle;
 
             masterIDs.addRow([kontrollID, exportStudioId]);
             vorhandeneIDs.add(kontrollID);
