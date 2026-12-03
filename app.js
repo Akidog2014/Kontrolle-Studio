@@ -305,7 +305,7 @@ function startseite() {
 
     app.innerHTML = `
         <section>
-            <h2>Studio-Kontrolle 17</h2>
+            <h2>Studio-Kontrolle 18</h2>
 
             <p>
                 Mitarbeiter:
@@ -1769,6 +1769,273 @@ function exportBestaetigen(exportierteKontrollen) {
     );
 
     alert("Die Kontrollen wurden als exportiert markiert.");
+}
+
+
+// ==========================================
+// KONTROLLEN EXPORTIEREN
+// ==========================================
+
+async function kontrollenExportieren() {
+
+    try {
+
+        // Benötigte Bibliotheken prüfen
+        if (typeof ExcelJS === "undefined") {
+            alert("Die ExcelJS-Bibliothek wurde nicht geladen.");
+            return;
+        }
+
+        if (typeof JSZip === "undefined") {
+            alert("Die JSZip-Bibliothek wurde nicht geladen.");
+            return;
+        }
+
+        await fotoDatenbankBereit;
+
+        // Nur noch nicht exportierte Kontrollen auswählen
+        const exportierteKontrollen = [];
+
+        Object.keys(kontrollHistorie).forEach(studioId => {
+
+            const kontrollen = kontrollHistorie[studioId] || [];
+
+            kontrollen.forEach(k => {
+
+                if (!k.exportiert) {
+                    exportierteKontrollen.push({
+                        studioId: studioId,
+                        kontrolle: k
+                    });
+                }
+
+            });
+        });
+
+        if (exportierteKontrollen.length === 0) {
+            alert("Es gibt keine neuen Kontrollen zum Exportieren.");
+            return;
+        }
+
+        // Excel-Arbeitsmappe erstellen
+        const workbook = new ExcelJS.Workbook();
+
+        const sheet = workbook.addWorksheet("Kontroll-Export");
+
+        sheet.addRow([
+            "Studio-ID",
+            "Ort",
+            "Adresse",
+            "Etablissement",
+            "Gebäude",
+            "Datum",
+            "Kontrolle"
+        ]);
+
+        // Verstecktes Tabellenblatt mit den Kontroll-IDs
+        const idSheet = workbook.addWorksheet("_KontrollIDs");
+
+        idSheet.state = "veryHidden";
+
+        idSheet.addRow([
+            "Kontroll-ID",
+            "Studio-ID"
+        ]);
+
+        const zip = new JSZip();
+
+        const manifest = {
+            erstellt: new Date().toISOString(),
+            anzahlKontrollen: exportierteKontrollen.length,
+            kontrollen: []
+        };
+
+        // Kontrollen und Fotos verarbeiten
+        for (const eintrag of exportierteKontrollen) {
+
+            const studio = studios.find(
+                s => String(s.id) === String(eintrag.studioId)
+            );
+
+            if (!studio) {
+                console.warn(
+                    "Studio nicht gefunden:",
+                    eintrag.studioId
+                );
+                continue;
+            }
+
+            const k = eintrag.kontrolle;
+
+            const kontrolltext = kontrolltextErstellen(k);
+
+            // Excel-Zeile erstellen
+            sheet.addRow([
+                String(studio.id),
+                studio.ort || "",
+                studio.adresse || "",
+                studio.etablissement || "",
+                studio.gebaeude || "",
+                k.datum || "",
+                kontrolltext
+            ]);
+
+            // Zugehörige Kontroll-ID speichern
+            idSheet.addRow([
+                k.id,
+                String(studio.id)
+            ]);
+
+            manifest.kontrollen.push({
+                kontrollId: k.id,
+                studioId: String(studio.id),
+                datum: k.datum,
+                uhrzeit: k.uhrzeit
+            });
+
+            // Fotos dieser Kontrolle hinzufügen
+            const fotos = await studioFotosLaden(studio.id);
+
+            const kontrollFotos = fotos.filter(
+                foto =>
+                    String(foto.kontrolleId) === String(k.id)
+            );
+
+            for (let i = 0; i < kontrollFotos.length; i++) {
+
+                const foto = kontrollFotos[i];
+
+                const endung = foto.dateiname.includes(".")
+                    ? foto.dateiname.split(".").pop()
+                    : "jpg";
+
+                const dateiname =
+                    "fotos/" +
+                    String(studio.id) +
+                    "_" +
+                    String(k.id) +
+                    "_" +
+                    (i + 1) +
+                    "." +
+                    endung;
+
+                zip.file(dateiname, foto.bild);
+
+            }
+        }
+
+        if (manifest.kontrollen.length === 0) {
+            alert("Es konnten keine gültigen Kontrollen exportiert werden.");
+            return;
+        }
+
+        // Spaltenbreiten einstellen
+        sheet.columns = [
+            { width: 25 },
+            { width: 20 },
+            { width: 30 },
+            { width: 30 },
+            { width: 20 },
+            { width: 15 },
+            { width: 100 }
+        ];
+
+        // Kopfzeile formatieren
+        sheet.getRow(1).font = { bold: true };
+
+        // Excel-Datei erstellen
+        const excelBuffer = await workbook.xlsx.writeBuffer();
+
+        zip.file("Kontroll-Export.xlsx", excelBuffer);
+
+        // Manifest hinzufügen
+        zip.file(
+            "manifest.json",
+            JSON.stringify(manifest, null, 2)
+        );
+
+        // ZIP-Datei erstellen
+        const zipBlob = await zip.generateAsync({
+            type: "blob",
+            compression: "DEFLATE",
+            compressionOptions: {
+                level: 6
+            }
+        });
+
+        const dateiname =
+            "Kontroll-Export-" +
+            new Date().toISOString().slice(0, 10) +
+            ".zip";
+
+        const zipDatei = new File(
+            [zipBlob],
+            dateiname,
+            { type: "application/zip" }
+        );
+
+        // Auf dem iPhone teilen
+        if (
+            navigator.share &&
+            navigator.canShare &&
+            navigator.canShare({ files: [zipDatei] })
+        ) {
+
+            await navigator.share({
+                files: [zipDatei],
+                title: "Kontroll-Export",
+                text: "Exportierte Studiokontrollen"
+            });
+
+        } else {
+
+            // Rückfall: ZIP herunterladen
+            const url = URL.createObjectURL(zipBlob);
+
+            const link = document.createElement("a");
+            link.href = url;
+            link.download = dateiname;
+
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+
+            setTimeout(() => {
+                URL.revokeObjectURL(url);
+            }, 2000);
+
+        }
+
+        // Kontrollen nach erfolgreichem Teilen/Download markieren
+        exportBestaetigen(
+            exportierteKontrollen
+                .filter(eintrag =>
+                    studios.some(
+                        s => String(s.id) === String(eintrag.studioId)
+                    )
+                )
+                .map(eintrag => ({
+                    studioId: eintrag.studioId,
+                    kontrolleId: eintrag.kontrolle.id
+                }))
+        );
+
+    } catch (fehler) {
+
+        if (fehler.name === "AbortError") {
+            return;
+        }
+
+        console.error(
+            "Fehler beim Kontrollen-Export:",
+            fehler
+        );
+
+        alert(
+            "Die Kontrollen konnten nicht exportiert werden.\n\n" +
+            fehler.message
+        );
+    }
 }
 
 // ==========================================
