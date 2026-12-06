@@ -82,7 +82,7 @@ async function studioFotoSpeichern(
     datei,
     kontrolleId = null
 ) {
-    
+
     return new Promise((resolve, reject) => {
         const transaktion = fotoDatenbank.transaction(
             ["fotos"],
@@ -305,7 +305,7 @@ function startseite() {
 
 app.innerHTML = `
     <section>
-        <h2>Studio-Kontrolle 26.2</h2>
+        <h2>Studio-Kontrolle 26.3</h2>
 
         <p>
             Mitarbeiter:
@@ -342,8 +342,6 @@ app.innerHTML = `
     document.getElementById("export")
         .addEventListener("click", kontrollenExportieren);
 
-    document.getElementById("zusammenfuehren")
-        .addEventListener("click", kontrollenZusammenfuehren);
 }
 
 
@@ -425,6 +423,7 @@ function studioAnzeigen(id) {
     const kontrollListe = kontrollHistorie[id] || [];
 
     const sortiert = [...kontrollListe].sort((a, b) =>
+
         b.zeitpunkt.localeCompare(a.zeitpunkt)
     );
 
@@ -848,433 +847,8 @@ async function pdfBerichtErstellen(studioId, mitFotos = false) {
 
     const studio = studios.find(
         s => String(s.id) === String(studioId)
-    );
+    );   
 
-    if (!studio) {
-        alert("Studio nicht gefunden.");
-        return;
-    }
-
-    const kontrollen = [
-        ...(kontrollHistorie[studioId] || [])
-    ].sort((a, b) =>
-        String(a.zeitpunkt || "").localeCompare(
-            String(b.zeitpunkt || "")
-        )
-    );
-
-    let ausgewaehlteKontrollen = kontrollen;
-
-    if (mitFotos) {
-        if (kontrollen.length === 0) {
-            alert("Für dieses Studio gibt es noch keine neu erfasste Kontrolle.");
-            return;
-        }
-
-        ausgewaehlteKontrollen = [
-            kontrollen[kontrollen.length - 1]
-        ];
-    }
-
-    try {
-
-        const { jsPDF } = window.jspdf;
-        const pdf = new jsPDF();
-
-        const seitenBreite =
-            pdf.internal.pageSize.getWidth();
-
-        const seitenHoehe =
-            pdf.internal.pageSize.getHeight();
-
-        const rand = 20;
-        let y = 20;
-
-        function platzPruefen(hoehe) {
-            if (y + hoehe > seitenHoehe - 25) {
-                pdf.addPage();
-                y = 20;
-            }
-        }
-
-        function textSchreiben(
-            text,
-            groesse = 10,
-            fett = false
-        ) {
-            pdf.setFont(
-                "helvetica",
-                fett ? "bold" : "normal"
-            );
-
-            pdf.setFontSize(groesse);
-
-            const zeilen = pdf.splitTextToSize(
-                String(text || ""),
-                seitenBreite - rand * 2
-            );
-
-            platzPruefen(zeilen.length * 6 + 4);
-
-            pdf.text(zeilen, rand, y);
-
-            y += zeilen.length * 6 + 4;
-        }
-
-        function trennlinie() {
-            platzPruefen(12);
-
-            pdf.setDrawColor(180, 180, 180);
-
-            pdf.line(
-                rand,
-                y,
-                seitenBreite - rand,
-                y
-            );
-
-            y += 8;
-        }
-
-        function abschnittTitel(titel) {
-            platzPruefen(18);
-
-            y += 4;
-
-            pdf.setFont("helvetica", "bold");
-            pdf.setFontSize(13);
-            pdf.setTextColor(40, 60, 80);
-
-            pdf.text(titel, rand, y);
-
-            y += 9;
-
-            pdf.setTextColor(0, 0, 0);
-        }
-
-        function kontrollKopf(titel) {
-            platzPruefen(18);
-
-            y += 3;
-
-            pdf.setFont("helvetica", "bold");
-            pdf.setFontSize(11);
-            pdf.setTextColor(40, 60, 80);
-
-            pdf.text(titel, rand, y);
-
-            y += 8;
-
-            pdf.setTextColor(0, 0, 0);
-        }
-
-        // Fotos für die letzte Kontrolle laden
-        let fotos = [];
-
-        if (mitFotos) {
-            const alleFotos =
-                await studioFotosLaden(studioId);
-
-            const aktuelleKontrolle =
-                ausgewaehlteKontrollen[0];
-
-            fotos = alleFotos.filter(
-                foto =>
-                    String(foto.kontrolleId) ===
-                    String(aktuelleKontrolle.id)
-            );
-        }
-
-        // Kopfbereich
-        pdf.setFont("helvetica", "bold");
-        pdf.setFontSize(19);
-        pdf.setTextColor(35, 55, 75);
-
-        pdf.text(
-            "STUDIO-KONTROLLBERICHT",
-            rand,
-            y
-        );
-
-        y += 13;
-
-        pdf.setFontSize(15);
-
-        pdf.text(
-            String(studio.etablissement || ""),
-            rand,
-            y
-        );
-
-        y += 9;
-
-        pdf.setFont("helvetica", "normal");
-        pdf.setFontSize(9);
-        pdf.setTextColor(100, 100, 100);
-
-        pdf.text(
-            "Berichtsdatum: " +
-            new Date().toLocaleDateString("de-CH"),
-            rand,
-            y
-        );
-
-        y += 7;
-
-        pdf.setTextColor(0, 0, 0);
-
-        trennlinie();
-
-        // 1. Studioangaben
-        abschnittTitel("1. STUDIOANGABEN");
-
-        textSchreiben("Ort: " + (studio.ort || "-"));
-        textSchreiben("Adresse: " + (studio.adresse || "-"));
-        textSchreiben("Gebäude: " + (studio.gebaeude || "-"));
-        textSchreiben("Kontakt: " + (studio.kontakt || "-"));
-        textSchreiben("Bemerkung: " + (studio.bemerkung || "-"));
-
-        trennlinie();
-
-        // 2. Bisherige Excel-Kontrollen
-        if (!mitFotos) {
-
-            abschnittTitel("2. BISHERIGE KONTROLLEN – EXCEL");
-
-            const excelText = String(
-                studio.kontrollen || ""
-            ).trim();
-
-            if (excelText) {
-
-                const zeilen = excelText.split(/\r?\n/);
-
-                for (const zeile of zeilen) {
-
-                    if (!zeile.trim()) {
-                        y += 3;
-                        continue;
-                    }
-
-                    textSchreiben(zeile.trim(), 10);
-                }
-
-            } else {
-
-                textSchreiben(
-                    "Keine bisherigen Excel-Kontrollen vorhanden."
-                );
-
-            }
-
-            trennlinie();
-        }
-
-        // 3. Neu erfasste Kontrollen
-        abschnittTitel(
-            mitFotos
-                ? "2. NEUE KONTROLLE"
-                : "3. NEU ERFASSTE KONTROLLEN"
-        );
-
-        textSchreiben(
-            "Anzahl Kontrollen: " +
-            ausgewaehlteKontrollen.length
-        );
-
-        if (ausgewaehlteKontrollen.length === 0) {
-
-            textSchreiben(
-                "Noch keine neu erfassten Kontrollen vorhanden."
-            );
-
-        }
-
-        for (
-            let index = 0;
-            index < ausgewaehlteKontrollen.length;
-            index++
-        ) {
-
-            const kontrolle =
-                ausgewaehlteKontrollen[index];
-
-            y += 4;
-
-            trennlinie();
-
-            kontrollKopf(
-                "KONTROLLE " +
-                (index + 1) +
-                " – " +
-                (kontrolle.datum || "") +
-                " / " +
-                (kontrolle.uhrzeit || "") +
-                " Uhr"
-            );
-
-            textSchreiben(
-                "Mitarbeiter: " +
-                (kontrolle.mitarbeiter || "-")
-            );
-
-            textSchreiben(
-                "Kontrollierte Personen: " +
-                (kontrolle.personen || "0")
-            );
-
-            const feststellungen = String(
-                kontrolle.feststellungen || ""
-            )
-                .split("|")
-                .map(eintrag => eintrag.trim())
-                .filter(eintrag => {
-
-                    const treffer = eintrag.match(
-                        /:\s*(-?\d+(?:[.,]\d+)?)\s*$/
-                    );
-
-                    if (!treffer) {
-                        return eintrag !== "";
-                    }
-
-                    return Number(
-                        treffer[1].replace(",", ".")
-                    ) !== 0;
-                });
-
-            textSchreiben(
-                "Feststellungen",
-                10,
-                true
-            );
-
-            if (feststellungen.length > 0) {
-
-                for (const feststellung of feststellungen) {
-                    textSchreiben(feststellung);
-                }
-
-            } else {
-
-                textSchreiben("Keine Feststellungen.");
-
-            }
-
-            // Fotos der letzten Kontrolle
-            if (mitFotos) {
-
-                const kontrollFotos = fotos.filter(
-                    foto =>
-                        String(foto.kontrolleId) ===
-                        String(kontrolle.id)
-                );
-
-                textSchreiben("Kontrollfotos", 10, true);
-
-                if (kontrollFotos.length === 0) {
-                    textSchreiben(
-                        "Keine Fotos zu dieser Kontrolle vorhanden."
-                    );
-                }
-
-                for (const foto of kontrollFotos) {
-
-                    try {
-
-                        const dataUrl =
-                            await fotoAlsDataUrl(foto.bild);
-
-                        const bildInfo =
-                            pdf.getImageProperties(dataUrl);
-
-                        const maxBreite =
-                            seitenBreite - rand * 2;
-
-                        const maxHoehe = 110;
-
-                        const faktor = Math.min(
-                            maxBreite / bildInfo.width,
-                            maxHoehe / bildInfo.height
-                        );
-
-                        const bildBreite =
-                            bildInfo.width * faktor;
-
-                        const bildHoehe =
-                            bildInfo.height * faktor;
-
-                        platzPruefen(bildHoehe + 15);
-
-                        pdf.addImage(
-                            dataUrl,
-                            undefined,
-                            rand,
-                            y,
-                            bildBreite,
-                            bildHoehe
-                        );
-
-                        y += bildHoehe + 10;
-
-                    } catch (fotoFehler) {
-
-                        textSchreiben(
-                            "Ein Foto konnte nicht eingefügt werden: " +
-                            (foto.dateiname || "")
-                        );
-
-                    }
-                }
-            }
-
-            y += 5;
-        }
-
-        // Seitenzahlen und Fusszeile
-        const seitenAnzahl =
-            pdf.internal.getNumberOfPages();
-
-        for (let i = 1; i <= seitenAnzahl; i++) {
-
-            pdf.setPage(i);
-
-            pdf.setFont("helvetica", "normal");
-            pdf.setFontSize(8);
-            pdf.setTextColor(110, 110, 110);
-
-            pdf.text(
-                String(studio.etablissement || ""),
-                rand,
-                seitenHoehe - 10
-            );
-
-            pdf.text(
-                "Seite " + i + " von " + seitenAnzahl,
-                seitenBreite - rand,
-                seitenHoehe - 10,
-                { align: "right" }
-            );
-        }
-
-        // Dateiname
-        const sichererName =
-            String(studio.etablissement || "Studio").replace(
-                /[^a-zA-Z0-9äöüÄÖÜß_-]/g,
-                "_"
-            );
-
-        const zusatz = mitFotos
-            ? "-Aktuelle-Kontrolle-mit-Fotos"
-            : "-Alle-Kontrollen";
-
-        const dateiname =
-            "Studio-Bericht-" +
-            sichererName +
-            zusatz +
-            ".pdf";
-
-        // PDF für die iPhone-Teilen-Funktion bereitstellen
         const pdfBlob = pdf.output("blob");
 
         const pdfDatei = new File(
@@ -1700,6 +1274,7 @@ function kontrolltextErstellen(k) {
 
     const gespeicherteFeststellungen = String(
         k.feststellungen || ""
+
     ).split("|");
 
     gespeicherteFeststellungen.forEach(eintrag => {
@@ -2044,7 +1619,7 @@ async function kontrollenExportieren() {
 }
 
 // ==========================================
-// TEIL 6: ZUSAMMENFÜHREN UND APP-START
+// TEIL 6: HILFSFUNKTIONEN UND APP-START
 // ==========================================
 
 
