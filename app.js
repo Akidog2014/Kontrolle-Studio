@@ -305,7 +305,7 @@ function startseite() {
 
     app.innerHTML = `
         <section>
-            <h2>Studio-Kontrolle 25</h2>
+            <h2>Studio-Kontrolle 26</h2>
 
             <p>
                 Mitarbeiter:
@@ -2396,15 +2396,28 @@ exportZeilen.forEach(({ exportRow, rowNumber }) => {
         return;
     }
 
-    // Neue Kontrolle zuoberst in Spalte E einfügen
-    const zielZelle = treffer[0].getCell(5);
+// Neue Kontrolle ausdrücklich vor die bisherigen Einträge setzen
+const zielZelle = treffer[0].getCell(5);
 
-    const bisherigerText =
-        zellenText(zielZelle.value).trim();
+const bisherigerText = zellenText(zielZelle.value).trim();
+const neueKontrolle = String(kontrolle).trim();
 
-    zielZelle.value = bisherigerText
-        ? kontrolle + "\n\n" + bisherigerText
-        : kontrolle;
+if (bisherigerText === "") {
+
+    zielZelle.value = neueKontrolle;
+
+} else {
+
+    zielZelle.value = neueKontrolle + "\n\n" + bisherigerText;
+
+}
+
+// Darstellung in Excel
+zielZelle.alignment = {
+    ...zielZelle.alignment,
+    wrapText: true,
+    vertical: "top"
+};
 
     // Zeilenumbrüche in Excel sichtbar machen
     zielZelle.alignment = {
