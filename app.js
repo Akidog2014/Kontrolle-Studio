@@ -305,7 +305,7 @@ function startseite() {
 
     app.innerHTML = `
         <section>
-            <h2>Studio-Kontrolle 26</h2>
+            <h2>Studio-Kontrolle 26.1</h2>
 
             <p>
                 Mitarbeiter:
@@ -2291,8 +2291,9 @@ async function kontrollenZusammenfuehrenMitDateien(dateien) {
             return String(wert);
         }
 
-// Exportzeilen sammeln und in umgekehrter Reihenfolge verarbeiten
-// So werden die neuesten Kontrollen in Spalte E zuoberst eingefügt.
+// Exportzeilen in der ursprünglichen Reihenfolge verarbeiten
+// Die ältesten Kontrollen zuerst.
+// Durch das Voranstellen steht die neueste Kontrolle am Schluss zuoberst.
 
 const exportZeilen = [];
 
@@ -2307,8 +2308,7 @@ exportSheet.eachRow((exportRow, rowNumber) => {
 
 });
 
-// Reihenfolge umkehren
-exportZeilen.reverse();
+// KEINE Umkehrung der Reihenfolge!
 
 exportZeilen.forEach(({ exportRow, rowNumber }) => {
 
@@ -2395,7 +2395,6 @@ exportZeilen.forEach(({ exportRow, rowNumber }) => {
         mehrdeutig++;
         return;
     }
-
 // Neue Kontrolle ausdrücklich vor die bisherigen Einträge setzen
 const zielZelle = treffer[0].getCell(5);
 
@@ -2412,19 +2411,12 @@ if (bisherigerText === "") {
 
 }
 
-// Darstellung in Excel
+// Darstellung in Excel und Zeilenumbrüche
 zielZelle.alignment = {
     ...zielZelle.alignment,
     wrapText: true,
     vertical: "top"
 };
-
-    // Zeilenumbrüche in Excel sichtbar machen
-    zielZelle.alignment = {
-        ...zielZelle.alignment,
-        wrapText: true,
-        vertical: "top"
-    };
 
     // Import-ID speichern
     masterIDs.addRow([
