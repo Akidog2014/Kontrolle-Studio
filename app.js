@@ -43,6 +43,8 @@ let kontrollHistorie = JSON.parse(
     localStorage.getItem(SPEICHER_SCHLUESSEL) || "{}"
 );
 
+let fotoDatenbank = null;
+
 const fotoDatenbankBereit = new Promise((resolve, reject) => {
     const anfrage = indexedDB.open("StudioKontrolleFotos", 3);
 
@@ -305,7 +307,7 @@ function startseite() {
 
 app.innerHTML = `
     <section>
-        <h2>Studio-Kontrolle 26.3</h2>
+        <h2>Studio-Kontrolle 26.4</h2>
 
         <p>
             Mitarbeiter:
@@ -838,16 +840,152 @@ function fotoAlsDataUrl(blob) {
 // mitFotos = true: letzte neu erfasste Kontrolle mit Fotos
 // mitFotos = false: Excel-Kontrollen und alle neu erfassten Kontrollen
 
+
 async function pdfBerichtErstellen(studioId, mitFotos = false) {
+    try {
+        if (!window.jspdf || !window.jspdf.jsPDF) {
+            alert("Die PDF-Bibliothek wurde nicht geladen.");
+            return;
+        }
 
-    if (!window.jspdf || !window.jspdf.jsPDF) {
-        alert("Die PDF-Bibliothek wurde nicht geladen.");
-        return;
-    }
+        await fotoDatenbankBereit;
 
-    const studio = studios.find(
-        s => String(s.id) === String(studioId)
-    );   
+        const studio = studios.find(
+            s => String(s.id) === String(studioId)
+        );
+
+        if (!studio) {
+            alert("Studio nicht gefunden.");
+            return;
+        }
+
+        const { jsPDF } = window.jspdf;
+        const pdf = new jsPDF();
+
+        const rand = 15;
+        const seitenBreite = pdf.internal.pageSize.getWidth();
+        const textBreite = seitenBreite - rand * 2;
+        let y = 20;
+
+        function textHinzufuegen(text, groesse = 10, fett = false) {
+            pdf.setFont("helvetica", fett ? "bold" : "normal");
+            pdf.setFontSize(groesse);
+
+            const zeilen = pdf.splitTextToSize(
+                String(text ?? ""),
+                textBreite
+            );
+
+            const hoehe = zeilen.length * (groesse * 0.45);
+
+            if (y + hoehe > 275) {
+                pdf.addPage();
+                y = 20;
+            }
+
+            pdf.text(zeilen, rand, y);
+            y += hoehe + 4;
+        }
+
+        textHinzufuegen("STUDIO-KONTROLLBERICHT", 16, true);
+        textHinzufuegen("");
+        textHinzufuegen("Studio: " + studio.etablissement, 12, true);
+        textHinzufuegen("Ort: " + studio.ort);
+        textHinzufuegen("Adresse: " + studio.adresse);
+        textHinzufuegen("Gebäude: " + studio.gebaeude);
+        textHinzufuegen("Kontakt: " + studio.kontakt);
+        textHinzufuegen("Bemerkung: " + studio.bemerkung);
+
+        textHinzufuegen("");
+        textHinzufuegen("Bisherige Kontrollen aus Excel", 12, true);
+        textHinzufuegen(
+            studio.kontrollen || "Keine bisherigen Kontrollen vorhanden."
+        );
+
+        const kontrollen = [
+            ...(kontrollHistorie[studioId] || [])
+        ].sort((a, b) =>
+            String(b.zeitpunkt).localeCompare(String(a.zeitpunkt))
+        );
+
+        textHinzufuegen("");
+        textHinzufuegen("Neu erfasste Kontrollen", 12, true);
+
+        if (kontrollen.length === 0) {
+            textHinzufuegen("Noch keine neuen Kontrollen vorhanden.");
+        }
+
+        for (const k of kontrollen) {
+            textHinzufuegen("");
+            textHinzufuegen(
+                `${k.datum} | ${k.uhrzeit} | ${k.mitarbeiter}`,
+                11,
+                true
+            );
+            textHinzufuegen(
+                "Kontrollierte Personen: " + k.personen
+            );
+            textHinzufuegen(k.feststellungen || "");
+
+            if (k.weitere) {
+                textHinzufuegen("Weitere Bemerkungen: " + k.weitere);
+            }
+        }
+
+        // Bei einem Bericht mit Fotos werden die Fotos
+        // der zuletzt erfassten Kontrolle eingefügt.
+        if (mitFotos && kontrollen.length > 0) {
+            const letzteKontrolle = kontrollen[0];
+
+            const fotos = await studioFotosLaden(studioId);
+
+            const kontrollFotos = fotos.filter(
+                foto =>
+                    String(foto.kontrolleId) ===
+                    String(letzteKontrolle.id)
+            );
+
+            textHinzufuegen("");
+            textHinzufuegen("Fotos der letzten Kontrolle", 12, true);
+
+            for (const foto of kontrollFotos) {
+                const bildDaten = await fotoAlsDataUrl(foto.bild);
+
+                const format = (foto.typ || "").includes("png")
+                    ? "PNG"
+                    : "JPEG";
+
+                if (y + 90 > 275) {
+                    pdf.addPage();
+                    y = 20;
+                }
+
+                pdf.addImage(
+                    bildDaten,
+                    format,
+                    rand,
+                    y,
+                    100,
+                    75,
+                    undefined,
+                    "FAST"
+                );
+
+                y += 85;
+            }
+
+            if (kontrollFotos.length === 0) {
+                textHinzufuegen(
+                    "Für die letzte Kontrolle sind keine Fotos vorhanden."
+                );
+            }
+        }
+
+        const dateiname =
+            "Kontrollbericht_" +
+            String(studio.etablissement || "Studio")
+                .replace(/[^a-zA-Z0-9äöüÄÖÜ_-]/g, "_") +
+            ".pdf";
 
         const pdfBlob = pdf.output("blob");
 
@@ -862,15 +1000,12 @@ async function pdfBerichtErstellen(studioId, mitFotos = false) {
             navigator.canShare &&
             navigator.canShare({ files: [pdfDatei] })
         ) {
-
             await navigator.share({
                 files: [pdfDatei],
                 title: studio.etablissement,
                 text: studio.etablissement
             });
-
         } else {
-
             pdf.save(dateiname);
 
             alert(
@@ -880,7 +1015,6 @@ async function pdfBerichtErstellen(studioId, mitFotos = false) {
         }
 
     } catch (fehler) {
-
         if (fehler.name === "AbortError") {
             return;
         }
@@ -892,11 +1026,6 @@ async function pdfBerichtErstellen(studioId, mitFotos = false) {
         );
     }
 }
-
-
-
-
-
 
 // ==========================================
 // TEIL 4: EXCEL-IMPORT
