@@ -307,7 +307,7 @@ function startseite() {
 
 app.innerHTML = `
     <section>
-        <h2>Milieu-Kontrolle 1.1</h2>
+        <h2>Milieu-Kontrolle 1.2</h2>
 
         <p>
             Mitarbeiter:
@@ -449,20 +449,26 @@ function studioAnzeigen(id) {
 
             <h3>Studio-Fotos</h3>
 
-            <input
-                type="file"
-                id="studioFotoDatei"
-                accept="image/*"
-                multiple
-                style="display:none;"
-            >
+<input
+    type="file"
+    id="studioFotoDatei"
+    accept="image/*"
+    multiple
+    style="display:none;"
+>
 
-            <button id="studioFotoHinzufuegen">
-                Fotos hinzufügen
-            </button>
+<button id="studioFotoHinzufuegen">
+    Fotos hinzufügen
+</button>
 
-            <div id="studioFotoListe"></div>
+<button id="studioFotosEinblenden">
+    Fotos einblenden
+</button>
 
+<div
+    id="studioFotoListe"
+    style="display:none;"
+></div>
 <div style="margin-top: 35px;">
     <button id="berichtErstellenMitFoto">
         Bericht erstellen inkl. Foto
@@ -572,6 +578,28 @@ document.getElementById("berichtErstellen")
             document.getElementById("studioFotoDatei").click();
         });
 
+// Studio-Fotos ein- und ausblenden
+const fotosEinblendenButton =
+    document.getElementById("studioFotosEinblenden");
+
+const studioFotoListe =
+    document.getElementById("studioFotoListe");
+
+fotosEinblendenButton.addEventListener("click", () => {
+
+    if (studioFotoListe.style.display === "none") {
+
+        studioFotoListe.style.display = "block";
+        fotosEinblendenButton.textContent = "Fotos ausblenden";
+
+    } else {
+
+        studioFotoListe.style.display = "none";
+        fotosEinblendenButton.textContent = "Fotos einblenden";
+
+    }
+});
+    
     // Ausgewählte Fotos speichern
     document.getElementById("studioFotoDatei")
         .addEventListener("change", async function() {
