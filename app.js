@@ -307,7 +307,7 @@ function startseite() {
 
 app.innerHTML = `
     <section>
-        <h2>Milieu-Kontrolle</h2>
+        <h2>Milieu-Kontrolle 1.1</h2>
 
         <p>
             Mitarbeiter:
@@ -955,23 +955,40 @@ async function pdfBerichtErstellen(studioId, mitFotos = false) {
                     ? "PNG"
                     : "JPEG";
 
-                if (y + 90 > 275) {
-                    pdf.addPage();
-                    y = 20;
-                }
+const bildEigenschaften = pdf.getImageProperties(bildDaten);
 
-                pdf.addImage(
-                    bildDaten,
-                    format,
-                    rand,
-                    y,
-                    100,
-                    75,
-                    undefined,
-                    "FAST"
-                );
+const maxBreite = 180;
+const maxHoehe = 120;
 
-                y += 85;
+const verhaeltnis = Math.min(
+    maxBreite / bildEigenschaften.width,
+    maxHoehe / bildEigenschaften.height
+);
+
+const bildBreite = bildEigenschaften.width * verhaeltnis;
+const bildHoehe = bildEigenschaften.height * verhaeltnis;
+
+// Bild auf der Seite zentrieren
+const bildX = (seitenBreite - bildBreite) / 2;
+
+// Prüfen, ob noch genügend Platz vorhanden ist
+if (y + bildHoehe > 275) {
+    pdf.addPage();
+    y = 20;
+}
+
+pdf.addImage(
+    bildDaten,
+    format,
+    bildX,
+    y,
+    bildBreite,
+    bildHoehe,
+    undefined,
+    "FAST"
+);
+
+y += bildHoehe + 10;
             }
 
             if (kontrollFotos.length === 0) {
