@@ -307,7 +307,7 @@ function startseite() {
 
 app.innerHTML = `
     <section>
-        <h2>Studio-Kontrolle 26.4</h2>
+        <h2>Milieu-Kontrolle</h2>
 
         <p>
             Mitarbeiter:
