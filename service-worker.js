@@ -1,5 +1,4 @@
-
-const CACHE_NAME = "studio-kontrolle-v6";
+const CACHE_NAME = "studio-kontrolle-v7";
 
 const DATEIEN = [
     "./",
@@ -7,7 +6,8 @@ const DATEIEN = [
     "./style.css",
     "./app.js",
     "./manifest.json",
-    "./xlsx.full.min.js"
+    "./xlsx.full.min.js",
+    "./xlsx-populate.min.js"
 ];
 
 // Neue Version sofort installieren
