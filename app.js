@@ -1196,9 +1196,47 @@ function excelImportieren() {
 
             await fotoDatenbankBereit;
 
+            // Originaldatei unverändert behalten (bei Passwortschutz verschlüsselt).
             const arrayBuffer = await datei.arrayBuffer();
 
-            const workbook = XLSX.read(arrayBuffer, {
+            let lesbareExcelDaten = arrayBuffer;
+
+            // Office-verschlüsselte XLSX-Dateien beginnen mit der OLE-CFB-Signatur.
+            const kopf = new Uint8Array(arrayBuffer.slice(0, 8));
+            const istPasswortGeschuetzt =
+                kopf.length === 8 &&
+                kopf[0] === 0xD0 && kopf[1] === 0xCF &&
+                kopf[2] === 0x11 && kopf[3] === 0xE0 &&
+                kopf[4] === 0xA1 && kopf[5] === 0xB1 &&
+                kopf[6] === 0x1A && kopf[7] === 0xE1;
+
+            if (istPasswortGeschuetzt) {
+                if (typeof XlsxPopulate === "undefined") {
+                    throw new Error(
+                        "Die Entschlüsselungsbibliothek fehlt. Bitte lade die App einmal online neu."
+                    );
+                }
+
+                const passwort = prompt(
+                    "Diese Excel-Masterdatei ist passwortgeschützt.\n\nBitte gib das Öffnungspasswort ein:"
+                );
+
+                if (passwort === null || passwort === "") {
+                    throw new Error("Der Import wurde abgebrochen. Es wurde kein Passwort eingegeben.");
+                }
+
+                // Entschlüsselung nur im Arbeitsspeicher; das Passwort wird nicht gespeichert.
+                const entschluesselteArbeitsmappe =
+                    await XlsxPopulate.fromDataAsync(arrayBuffer, {
+                        password: passwort
+                    });
+
+                lesbareExcelDaten = await entschluesselteArbeitsmappe.outputAsync({
+                    type: "arraybuffer"
+                });
+            }
+
+            const workbook = XLSX.read(lesbareExcelDaten, {
                 type: "array"
             });
 
@@ -1813,46 +1851,14 @@ function sicher(text) {
 // ==========================================
 
 async function excelWiederherstellen() {
+    // Die Studiostammdaten und Kontrollhistorie werden separat gespeichert.
+    // Die verschlüsselte Masterdatei muss beim App-Start nicht entschlüsselt
+    // werden. Dadurch wird auch kein Passwort dauerhaft gespeichert.
     await fotoDatenbankBereit;
 
-    try {
-
-        const gespeicherteDatei = await new Promise(
-            (resolve, reject) => {
-
-                const transaktion =
-                    fotoDatenbank.transaction(["excel"], "readonly");
-
-                const speicher =
-                    transaktion.objectStore("excel");
-
-                const anfrage = speicher.get("original");
-
-                anfrage.onsuccess = () => resolve(anfrage.result);
-                anfrage.onerror = () => reject(anfrage.error);
-            }
-        );
-
-        if (gespeicherteDatei && gespeicherteDatei.datei) {
-
-            excelDateiDaten = gespeicherteDatei.datei;
-
-            const workbook = XLSX.read(
-                excelDateiDaten,
-                { type: "array" }
-            );
-
-            excelArbeitsmappe = workbook;
-            excelTabellenName = workbook.SheetNames[0];
-        }
-
-    } catch (fehler) {
-
-        console.error(
-            "Die gespeicherte Excel-Datei konnte nicht geladen werden:",
-            fehler
-        );
-    }
+    excelArbeitsmappe = null;
+    excelTabellenName = null;
+    excelDateiDaten = null;
 
     startseite();
 }
